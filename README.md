@@ -65,7 +65,10 @@ total) — perilaku ini sudah tercakup uji otomatis `test_server.py`.
   Foto dan voice note dari Anda juga diteruskan: server mengambil
   berkasnya dari Telegram dan Muse mengunduhnya lewat endpoint
   berkunci API `GET /bridge/media?seq=` (maks 20 MB, batas unduh bot
-  Telegram); foto dilihat langsung, voice ditranskrip. Bila Anda me-reply sebuah pesan sambil mention bot, isi pesan
+  Telegram); foto dilihat langsung, voice ditranskrip. Arah keluar juga bisa:
+  balasan Muse dapat menyertakan foto (`sendPhoto`, caption sebagai
+  teks balasan, maks 10 MB), jadi gambar yang dibuat Muse bisa
+  dikirim langsung ke chat/grup asal. Bila Anda me-reply sebuah pesan sambil mention bot, isi pesan
   yang direply ikut diteruskan sebagai konteks (ditandai sebagai
   kutipan), jadi Muse tahu yang dimaksud. Grup tempat Anda terlihat dicatat server; ID-nya bisa diambil Muse
   lewat `GET /bridge/groups` (butuh kunci API) untuk didaftarkan ke
