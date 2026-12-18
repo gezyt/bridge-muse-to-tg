@@ -194,5 +194,19 @@ class MediaTest(unittest.TestCase):
         self.assertTrue(data)
 
 
+class PhotoReplyTest(unittest.TestCase):
+    def test_reply_foto(self):
+        import base64 as b64
+        server.handle_update(upd(60, 111, 111, "private", "buatkan gambar", 40))
+        batch = server.claim_batch()
+        result = server.send_reply(
+            batch["claim_id"], "Ini gambarnya",
+            photo_b64=b64.b64encode(b"\xff\xd8fake-jpeg").decode(),
+            photo_name="hasil.jpg")
+        self.assertTrue(result["ok"])
+        # Idempoten: reply ulang tidak mengirim dua kali.
+        self.assertTrue(server.send_reply(batch["claim_id"], "lagi")["duplicate"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
