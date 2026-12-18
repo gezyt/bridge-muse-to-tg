@@ -62,7 +62,10 @@ total) — perilaku ini sudah tercakup uji otomatis `test_server.py`.
   `@usernamebot`, reply ke pesan bot, atau perintah `/cmd@usernamebot`
   yang masuk antrean — diperiksa di server, tidak bergantung pada
   privacy mode Telegram (tetap disarankan ON dan bot jangan jadi admin).
-  Bila Anda me-reply sebuah pesan sambil mention bot, isi pesan
+  Foto dan voice note dari Anda juga diteruskan: server mengambil
+  berkasnya dari Telegram dan Muse mengunduhnya lewat endpoint
+  berkunci API `GET /bridge/media?seq=` (maks 20 MB, batas unduh bot
+  Telegram); foto dilihat langsung, voice ditranskrip. Bila Anda me-reply sebuah pesan sambil mention bot, isi pesan
   yang direply ikut diteruskan sebagai konteks (ditandai sebagai
   kutipan), jadi Muse tahu yang dimaksud. Grup tempat Anda terlihat dicatat server; ID-nya bisa diambil Muse
   lewat `GET /bridge/groups` (butuh kunci API) untuk didaftarkan ke
