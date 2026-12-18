@@ -110,10 +110,17 @@ def telegram_send(chat_id: int, text: str, reply_to: int | None = None) -> None:
 
 def telegram_send_photo(chat_id: int, photo: bytes, filename: str,
                         caption: str = "", reply_to: int | None = None) -> None:
-    """Kirim foto ke Telegram (sendPhoto, multipart). Caption maks 1024."""
+    telegram_send_file(chat_id, photo, filename, "photo", caption, reply_to)
+
+def telegram_send_file(chat_id: int, data: bytes, filename: str, kind: str,
+                       caption: str = "", reply_to: int | None = None) -> None:
+    """Kirim berkas ke Telegram (sendPhoto/sendVoice/sendAudio, multipart).
+    Caption maks 1024. Voice harus OGG/OPUS agar tampil sebagai voice note."""
+    method = {"photo": "sendPhoto", "voice": "sendVoice",
+              "audio": "sendAudio"}[kind]
     if DRY_RUN:
-        print(f"[dry-run] sendPhoto chat={chat_id} file={filename} "
-              f"bytes={len(photo)} caption={caption[:80]!r}")
+        print(f"[dry-run] {method} chat={chat_id} file={filename} "
+              f"bytes={len(data)} caption={caption[:80]!r}")
         return
     boundary = "----bridge" + uuid.uuid4().hex
     parts = []
@@ -127,14 +134,16 @@ def telegram_send_photo(chat_id: int, photo: bytes, filename: str,
         field("reply_parameters", json.dumps({"message_id": reply_to}))
     ext = filename.rsplit(".", 1)[-1].lower()
     ctype = {"jpg": "image/jpeg", "jpeg": "image/jpeg",
-             "png": "image/png", "webp": "image/webp"}.get(ext, "image/jpeg")
+             "png": "image/png", "webp": "image/webp",
+             "ogg": "audio/ogg", "mp3": "audio/mpeg",
+             "m4a": "audio/mp4"}.get(ext, "application/octet-stream")
     parts.append(f"--{boundary}\r\nContent-Disposition: form-data; "
-                 f'name="photo"; filename="{filename}"\r\n'
+                 f'name="{kind}"; filename="{filename}"\r\n'
                  f"Content-Type: {ctype}\r\n\r\n".encode())
-    parts.append(photo)
+    parts.append(data)
     parts.append(f"\r\n--{boundary}--\r\n".encode())
     req = urllib.request.Request(
-        f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
+        f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
         data=b"".join(parts),
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
     )
@@ -381,7 +390,9 @@ def claim_batch() -> dict:
         conn.close()
 
 def send_reply(claim_id: str, text: str, photo_b64: str | None = None,
-               photo_name: str = "foto.jpg") -> dict:
+               photo_name: str = "foto.jpg",
+               audio_b64: str | None = None,
+               audio_name: str = "voice.ogg") -> dict:
     conn = db()
     try:
         rows = conn.execute(
@@ -396,7 +407,14 @@ def send_reply(claim_id: str, text: str, photo_b64: str | None = None,
     finally:
         conn.close()
 
-    if photo_b64:
+    if audio_b64:
+        audio = base64.b64decode(audio_b64)
+        if len(audio) > 20 * 1024 * 1024:
+            return {"ok": False, "error": "audio lebih dari 20 MB"}
+        kind = "voice" if audio_name.lower().endswith(".ogg") else "audio"
+        telegram_send_file(chat_id, audio, audio_name, kind,
+                           caption=text, reply_to=reply_to)
+    elif photo_b64:
         photo = base64.b64decode(photo_b64)
         if len(photo) > 10 * 1024 * 1024:
             return {"ok": False, "error": "foto lebih dari 10 MB"}
@@ -547,7 +565,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/bridge/reply":
                     self._json(200, send_reply(
                         body["claim_id"], body.get("text", ""),
-                        body.get("photo_b64"), body.get("photo_name", "foto.jpg")))
+                        body.get("photo_b64"), body.get("photo_name", "foto.jpg"),
+                        body.get("audio_b64"), body.get("audio_name", "voice.ogg")))
                 else:
                     self._json(200, release_claim(body["claim_id"]))
             else:
