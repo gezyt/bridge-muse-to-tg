@@ -16,6 +16,7 @@ Hanya memakai standard library Python 3.10+.
 
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import os
@@ -106,6 +107,39 @@ def telegram_send(chat_id: int, text: str, reply_to: int | None = None) -> None:
         )
         with urllib.request.urlopen(req, timeout=30) as resp:
             resp.read()
+
+def telegram_send_photo(chat_id: int, photo: bytes, filename: str,
+                        caption: str = "", reply_to: int | None = None) -> None:
+    """Kirim foto ke Telegram (sendPhoto, multipart). Caption maks 1024."""
+    if DRY_RUN:
+        print(f"[dry-run] sendPhoto chat={chat_id} file={filename} "
+              f"bytes={len(photo)} caption={caption[:80]!r}")
+        return
+    boundary = "----bridge" + uuid.uuid4().hex
+    parts = []
+    def field(name, value):
+        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; "
+                     f'name="{name}"\r\n\r\n{value}\r\n'.encode())
+    field("chat_id", str(chat_id))
+    if caption:
+        field("caption", caption[:1024])
+    if reply_to is not None:
+        field("reply_parameters", json.dumps({"message_id": reply_to}))
+    ext = filename.rsplit(".", 1)[-1].lower()
+    ctype = {"jpg": "image/jpeg", "jpeg": "image/jpeg",
+             "png": "image/png", "webp": "image/webp"}.get(ext, "image/jpeg")
+    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; "
+                 f'name="photo"; filename="{filename}"\r\n'
+                 f"Content-Type: {ctype}\r\n\r\n".encode())
+    parts.append(photo)
+    parts.append(f"\r\n--{boundary}--\r\n".encode())
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
+        data=b"".join(parts),
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        resp.read()
 
 def bot_identity() -> dict:
     """ID + username bot sendiri. ID terbaca dari awalan token; username dari
@@ -346,7 +380,8 @@ def claim_batch() -> dict:
     finally:
         conn.close()
 
-def send_reply(claim_id: str, text: str) -> dict:
+def send_reply(claim_id: str, text: str, photo_b64: str | None = None,
+               photo_name: str = "foto.jpg") -> dict:
     conn = db()
     try:
         rows = conn.execute(
@@ -361,7 +396,14 @@ def send_reply(claim_id: str, text: str) -> dict:
     finally:
         conn.close()
 
-    telegram_send(chat_id, text, reply_to=reply_to)
+    if photo_b64:
+        photo = base64.b64decode(photo_b64)
+        if len(photo) > 10 * 1024 * 1024:
+            return {"ok": False, "error": "foto lebih dari 10 MB"}
+        telegram_send_photo(chat_id, photo, photo_name,
+                            caption=text, reply_to=reply_to)
+    else:
+        telegram_send(chat_id, text, reply_to=reply_to)
 
     conn = db()
     try:
@@ -503,7 +545,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/bridge/claim":
                     self._json(200, claim_batch())
                 elif self.path == "/bridge/reply":
-                    self._json(200, send_reply(body["claim_id"], body["text"]))
+                    self._json(200, send_reply(
+                        body["claim_id"], body.get("text", ""),
+                        body.get("photo_b64"), body.get("photo_name", "foto.jpg")))
                 else:
                     self._json(200, release_claim(body["claim_id"]))
             else:
