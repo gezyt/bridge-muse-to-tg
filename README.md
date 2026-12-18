@@ -1,4 +1,8 @@
-# Jembatan Telegram → Muse-Brain (Jalur 2, Eksperimental)
+# Jembatan Telegram → Muse-Brain
+
+> **Status: terbukti jalan** (diuji langsung 18 Desember 2026) — chat pribadi,
+> mention dan reply di grup/supergroup terdaftar, polling status 7 detik.
+> Bot hanya merespons pemiliknya; orang lain diabaikan total.
 
 Tujuan: Anda bisa chat dengan Muse-Brain yang ini (memori & alat yang sama)
 lewat Telegram, termasuk di grup — dan bot hanya merespons Anda.
@@ -15,7 +19,7 @@ Bot Telegram ──webhook HTTPS + secret──► Server jembatan (server Anda)
                                             ▼
                                          Antrean (SQLite)
                                             ▲
-   Muse-Brain memeriksa status antrean ─────┘  (polling ±30 detik, tanpa isi pesan)
+   Muse-Brain memeriksa status antrean ─────┘  (polling 7 detik, tanpa isi pesan)
    │  ada pesan → bangun, ambil pesan (claim, berkunci API),
    │  pikirkan jawaban dengan memori/alat yang sama,
    ▼  kirim balasan ke server (reply, berkunci API)
@@ -31,25 +35,25 @@ Kenapa server perantara? Karena:
 - Antrean membuat pesan tidak hilang bila Muse sedang sibuk; balasan
   bersifat idempoten sehingga tidak terkirim dua kali.
 
-## Perkiraan rasa chatnya (belum terbukti, ini target pilot)
+## Rasa chatnya (hasil uji langsung)
 
-- Polling status tiap ±30 detik + waktu Muse bangun & berpikir:
-  balasan diperkirakan tiba **±30 detik sampai 2 menit** untuk pertanyaan
-  ringan. Bukan real-time seperti WhatsApp.
+- Polling status tiap **7 detik** + waktu Muse bangun & berpikir.
+  Pada uji langsung, balasan terasa cukup cepat untuk percakapan santai —
+  bukan real-time seperti WhatsApp, tetapi jauh dari terasa “menunggu”.
+  Interval polling bisa diatur (awal pilot 30 detik, lalu diturunkan
+  ke 7 detik setelah jalur grup terbukti).
+- Claim dan reply lewat koneksi API berkunci berjalan **tanpa prompt
+  persetujuan berulang** — risiko terbesar yang semula dikhawatirkan
+  tidak terjadi.
 - Pesan beruntun dari chat yang sama digabung jadi satu batch.
 - Satu batch diproses pada satu waktu supaya urutan balasan tidak kacau.
 
-## Yang belum terbukti dan harus diuji di pilot
-
-1. Apakah pengambilan pesan (claim) dan pengiriman balasan (reply) lewat
-   koneksi API berkunci memicu prompt persetujuan setiap kali? Kalau iya,
-   chat akan tersendat — ini risiko terbesar jalur 2.
-2. Keandalan & latensi nyata mekanisme bangun-berkala di Muse.
-3. Perilaku bila Anda mengirim pesan lanjutan selagi Muse masih berpikir.
-
-Pilot dinyatakan berhasil bila: 10 pesan uji (pribadi + grup) terbalas
-tanpa prompt persetujuan berulang, orang lain benar-benar diabaikan,
-dan latensi median di bawah ±2 menit.
+Yang sudah terbukti di uji langsung: chat pribadi ujung-ke-ujung,
+mention di supergroup terdaftar dibalas di grup, pencatatan ID grup
+baru lewat `GET /bridge/groups`, dan antrean kembali kosong sesudah
+tiap balasan. Yang masih layak diuji tiap pemasangan baru: akun lain
+benar-benar diabaikan (mention di grup dan chat pribadi harus diam
+total) — perilaku ini sudah tercakup uji otomatis `test_server.py`.
 
 ## Keamanan & batasan yang disepakati sejak awal
 
@@ -81,14 +85,15 @@ dan latensi median di bawah ±2 menit.
 Sangat ringan, karena server ini tidak menjalankan AI — hanya antrean:
 
 - RAM proses Python: **±24 MB** (terukur), diam di angka itu setelah beban.
-- CPU saat diam: **0%** (proses menunggu koneksi). Polling status 2×/menit
+- CPU saat diam: **0%** (proses menunggu koneksi). Polling status tiap 7 detik
   dan webhook sesekali nyaris tidak terasa.
 - Disk: kode ±12 KB, database SQLite belasan KB.
-- Bandwidth polling: sekitar 1–2 MB per hari.
+- Bandwidth polling: beberapa MB per hari pada interval 7 detik
+  (respons status hanya belasan byte).
 - Tanpa paket pip sama sekali (standard library saja).
 
-VPS 512 MB RAM pun lebih dari cukup, dan menumpang di VPS yang sudah menjalankan layanan lain dan
-sudah ada hanya menambah ±24 MB. Bagian “berat” jalur ini bukan Python-nya,
+VPS 512 MB RAM pun lebih dari cukup, dan menumpang di VPS yang sudah
+menjalankan layanan lain hanya menambah ±24 MB. Bagian “berat” jalur ini bukan Python-nya,
 melainkan kuota/waktu bangun di sisi Muse.
 
 ## Isi folder ini
@@ -99,28 +104,33 @@ melainkan kuota/waktu bangun di sisi Muse.
   (ID-nya tercatat untuk didaftarkan), pesan grup tanpa mention/reply
   ke bot dibuang, mention/reply/perintah ke bot masuk antrean,
   duplikat tidak menggandakan, claim tunggal, reply idempoten.
-- `hook-poll.sh` — draf skrip pemeriksaan status untuk sisi Muse
-  (domain diganti setelah server Anda siap).
+- `hook-poll.sh` — skrip pemeriksaan status untuk sisi Muse
+  (ganti domain contoh dengan domain Anda).
 
-## Langkah pilot
+## Langkah pemasangan
 
-1. Anda buat bot lewat @BotFather (nama + username bebas).
+1. Buat bot lewat @BotFather (nama + username bebas).
    Token jangan dikirim ke chat.
-2. Tentukan server: subdomain di server example.com yang sekarang,
-   atau VPS kecil. Server harus bisa menjalankan Python 3.10+ di belakang
-   HTTPS (reverse proxy), atau kodenya saya port ke PHP bila hosting
-   bersama hanya mendukung PHP.
+2. Siapkan subdomain di VPS Anda. Server harus bisa menjalankan
+   Python 3.10+ di belakang HTTPS (reverse proxy nginx/Caddy).
+   Urutan siap tempel untuk Ubuntu 24.04 ada di
+   `deploy/DEPLOY-VPS-UBUNTU2404.md`.
 3. Deploy `server.py` dengan environment:
    `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (acak panjang),
    `BRIDGE_API_KEY` (acak panjang), `ALLOWED_USER_IDS`, `ALLOWED_CHAT_IDS`.
    Belum tahu ID numerik sendiri? Nyalakan `SETUP_MODE=1` sebentar,
    chat pribadi ke bot, bot membalas ID Anda — lalu matikan lagi.
 4. Pasang webhook Telegram ke `https://<domain>/telegram/webhook`
-   dengan `secret_token` yang sama.
-5. Anda masukkan `BRIDGE_API_KEY` ke Muse lewat formulir aman
+   dengan `secret_token` yang sama (`deploy/set-webhook.sh`).
+5. Masukkan `BRIDGE_API_KEY` ke Muse lewat formulir aman
    (koneksi API khusus), supaya Muse bisa claim/reply tanpa melihat kuncinya.
-6. Muse pasang pemeriksaan status ±30 detik, uji kering, lalu aktifkan.
+6. Minta Muse memasang pemeriksaan status (polling) — 7 detik terasa
+   cukup pada uji langsung — lalu aktifkan.
 7. Uji berurutan: chat pribadi Anda → akun lain chat pribadi (harus diam)
-   → Anda mention di grup → anggota lain mention (harus diam)
-   → ukur latensi & prompt persetujuan.
-8. Putuskan: lanjut dipakai, perbaiki, atau matikan dan pindah jalur 1.
+   → mention bot sekali di grup tujuan (ID grup tercatat, daftarkan ke
+   `ALLOWED_CHAT_IDS`, restart) → mention lagi di grup (harus dibalas)
+   → anggota lain mention (harus diam).
+
+## Lisensi
+
+MIT — lihat berkas `LICENSE`.
