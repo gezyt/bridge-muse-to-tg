@@ -504,7 +504,30 @@ class Handler(BaseHTTPRequestHandler):
         return bool(BRIDGE_API_KEY) and hmac.compare_digest(given, BRIDGE_API_KEY)
 
     def do_GET(self):  # noqa: N802
-        if self.path == "/health":
+        if self.path == "/":
+            # Halaman status sederhana untuk manusia yang membuka domain.
+            pending = queue_status()["pending"]
+            html = f"""<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jembatan Telegram Muse-Brain</title>
+<style>body{{font-family:system-ui,sans-serif;margin:0;min-height:100vh;
+display:grid;place-items:center;background:#0f172a;color:#e2e8f0}}
+main{{text-align:center;padding:2rem}}h1{{font-size:1.4rem;margin:.5rem 0}}
+.dot{{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;
+background:#22c55e;margin-right:.4rem}}p{{color:#94a3b8}}</style></head>
+<body><main><div style="font-size:2.5rem">🌉</div>
+<h1>Jembatan Telegram Muse-Brain</h1>
+<p><span class="dot"></span>Aktif &middot; antrean pesan: {pending}</p>
+<p>Server ini adalah API penghubung bot Telegram dengan Muse-Brain.<br>
+Tidak ada halaman lain di sini.</p></main></body></html>"""
+            body = html.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/health":
             self._json(200, {"ok": True})
         elif self.path == "/bridge/status":
             # Sengaja publik & minim: hanya jumlah antrean, tanpa isi/ID.
