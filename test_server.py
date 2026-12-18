@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Uji logika penyaringan + antrean jembatan, tanpa Telegram sungguhan."""
+import os
+import tempfile
+import unittest
+
+os.environ["BRIDGE_DRY_RUN"] = "1"
+os.environ["ALLOWED_USER_IDS"] = "111"
+os.environ["ALLOWED_CHAT_IDS"] = "-100999"
+os.environ["TELEGRAM_BOT_TOKEN"] = "999:token-uji"
+os.environ["TELEGRAM_BOT_USERNAME"] = "yourbot"
+os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
+
+import server  # noqa: E402
+
+def upd(update_id, user_id, chat_id, chat_type, text, message_id=1,
+        entities=None, reply_from=None, title=None):
+    chat = {"id": chat_id, "type": chat_type}
+    if title:
+        chat["title"] = title
+    msg = {
+        "message_id": message_id,
+        "from": {"id": user_id},
+        "chat": chat,
+        "text": text,
+    }
+    if entities:
+        msg["entities"] = entities
+    if reply_from:
+        msg["reply_to_message"] = {"message_id": 99, "from": reply_from}
+    return {"update_id": update_id, "message": msg}
+
+def mention(text, name="@yourbot"):
+    return [{"type": "mention", "offset": text.index(name), "length": len(name)}]
+
+class BridgeTest(unittest.TestCase):
+    def test_1_filter_dan_antrean(self):
+        # Orang lain di grup terdaftar: dibuang.
+        self.assertEqual(
+            server.handle_update(upd(1, 222, -100999, "supergroup", "@bot halo")),
+            "ignored:not-allowed-user",
+        )
+        # Orang lain chat pribadi: dibuang.
+        self.assertEqual(
+            server.handle_update(upd(2, 222, 222, "private", "halo")),
+            "ignored:not-allowed-user",
+        )
+        # Anda di grup TIDAK terdaftar: dibuang, tapi ID grupnya tercatat.
+        self.assertEqual(
+            server.handle_update(upd(3, 111, -100555, "supergroup", "halo",
+                                     title="Grup Uji")),
+            "ignored:chat-not-allowed",
+        )
+        groups = {g["chat_id"]: g for g in server.seen_groups()["groups"]}
+        self.assertEqual(groups[-100555]["title"], "Grup Uji")
+        self.assertFalse(groups[-100555]["allowed"])
+        # Orang lain di grup lain tidak dicatat sama sekali.
+        server.handle_update(upd(30, 222, -100777, "supergroup", "halo",
+                                 title="Grup Orang"))
+        self.assertNotIn(-100777,
+                         {g["chat_id"] for g in server.seen_groups()["groups"]})
+        # Anda di grup terdaftar TANPA mention/reply: dibuang.
+        self.assertEqual(
+            server.handle_update(upd(31, 111, -100999, "supergroup", "halo semua")),
+            "ignored:not-addressed-to-bot",
+        )
+        # Mention ke orang lain: dibuang.
+        self.assertEqual(
+            server.handle_update(upd(32, 111, -100999, "supergroup",
+                                     "@oranglain halo",
+                                     entities=mention("@oranglain halo", "@oranglain"))),
+            "ignored:not-addressed-to-bot",
+        )
+        # Anda chat pribadi + grup terdaftar: masuk antrean.
+        self.assertEqual(
+            server.handle_update(upd(4, 111, 111, "private", "halo brain", 10)),
+            "queued",
+        )
+        self.assertEqual(
+            server.handle_update(upd(5, 111, -100999, "supergroup",
+                                     "@yourbot tes", 11,
+                                     entities=mention("@yourbot tes"))),
+            "queued",
+        )
+        # Update duplikat dari Telegram tidak menggandakan antrean.
+        server.handle_update(upd(5, 111, -100999, "supergroup", "@yourbot tes", 11,
+                                 entities=mention("@yourbot tes")))
+        self.assertEqual(server.queue_status()["pending"], 2)
+
+    def test_2_claim_reply_idempoten(self):
+        batch = server.claim_batch()
+        self.assertEqual(len(batch["messages"]), 1)  # chat tertua dulu
+        self.assertEqual(batch["messages"][0]["text"], "halo brain")
+        # Batch kedua tidak bisa diambil selagi batch pertama aktif.
+        self.assertTrue(server.claim_batch()["busy"])
+
+        self.assertTrue(server.send_reply(batch["claim_id"], "Halo Anda")["ok"])
+        # Reply ulang dengan claim sama tidak mengirim dua kali.
+        self.assertTrue(server.send_reply(batch["claim_id"], "Halo Anda")["duplicate"])
+
+        batch2 = server.claim_batch()
+        self.assertEqual(batch2["messages"][0]["chat_type"], "supergroup")
+        # Mention pembuka dibuang dari teks yang diantrekan.
+        self.assertEqual(batch2["messages"][0]["text"], "tes")
+        server.release_claim(batch2["claim_id"])
+        self.assertEqual(server.queue_status()["pending"], 1)
+
+
+
+class GroupAddressingTest(unittest.TestCase):
+    def test_reply_dan_perintah(self):
+        # Reply ke pesan bot di grup terdaftar: masuk antrean.
+        self.assertEqual(
+            server.handle_update(upd(40, 111, -100999, "supergroup",
+                                     "lanjutan ya", 20,
+                                     reply_from={"id": 999, "is_bot": True,
+                                                 "username": "yourbot"})),
+            "queued",
+        )
+        # Reply ke pesan orang lain: dibuang.
+        self.assertEqual(
+            server.handle_update(upd(41, 111, -100999, "supergroup",
+                                     "setuju", 21,
+                                     reply_from={"id": 222})),
+            "ignored:not-addressed-to-bot",
+        )
+        # Perintah yang dialamatkan ke bot: masuk antrean, perintah dibuang.
+        cmd = "/tanya@yourbot apa kabar"
+        self.assertEqual(
+            server.handle_update(upd(42, 111, -100999, "supergroup", cmd, 22,
+                                     entities=[{"type": "bot_command",
+                                                "offset": 0,
+                                                "length": len("/tanya@yourbot")}])),
+            "queued",
+        )
+        # Perintah tanpa alamat bot di grup: dibuang.
+        self.assertEqual(
+            server.handle_update(upd(43, 111, -100999, "supergroup",
+                                     "/tanya apa kabar", 23,
+                                     entities=[{"type": "bot_command",
+                                                "offset": 0, "length": 6}])),
+            "ignored:not-addressed-to-bot",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
