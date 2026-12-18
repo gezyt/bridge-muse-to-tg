@@ -208,5 +208,17 @@ class PhotoReplyTest(unittest.TestCase):
         self.assertTrue(server.send_reply(batch["claim_id"], "lagi")["duplicate"])
 
 
+class VoiceReplyTest(unittest.TestCase):
+    def test_reply_voice(self):
+        import base64 as b64
+        server.handle_update(upd(61, 111, 111, "private", "buatkan voice", 41))
+        batch = server.claim_batch()
+        result = server.send_reply(
+            batch["claim_id"], "Semangat!",
+            audio_b64=b64.b64encode(b"OggS-fake").decode(),
+            audio_name="semangat.ogg")
+        self.assertTrue(result["ok"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
