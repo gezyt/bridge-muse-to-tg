@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""Jembatan Telegram -> Muse-Brain (jalur 2, eksperimental).
+
+Server ini TIDAK punya otak AI. Tugasnya hanya:
+  1. Menerima webhook Telegram, memverifikasi secret-nya.
+  2. Menyaring pengirim: hanya ID numerik Anda yang masuk antrean.
+     Pengirim lain dibuang total (tidak disimpan, tidak dibalas).
+  3. Menyediakan antrean untuk diambil Muse-Brain (claim), lalu
+     mengirim balasan Muse-Brain kembali ke Telegram (reply).
+
+Token bot hanya hidup di server ini (environment variable), tidak pernah
+di Muse. Kunci API jembatan (BRIDGE_API_KEY) melindungi endpoint claim/reply.
+
+Hanya memakai standard library Python 3.10+.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import sqlite3
+import time
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# ---------------------------------------------------------------- konfigurasi
+
+def _ids(name: str) -> set[int]:
+    raw = os.environ.get(name, "")
+    return {int(x) for x in raw.replace(";", ",").split(",") if x.strip()}
+
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+BRIDGE_API_KEY = os.environ.get("BRIDGE_API_KEY", "")
+ALLOWED_USER_IDS = _ids("ALLOWED_USER_IDS")   # ID numerik Telegram Anda
+ALLOWED_CHAT_IDS = _ids("ALLOWED_CHAT_IDS")   # ID grup yang diizinkan
+# Username bot tanpa "@" untuk memeriksa mention di grup. Boleh dikosongkan:
+# server mengambilnya sendiri dari Telegram (getMe) memakai token bot.
+BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "").lstrip("@").lower()
+_bot_identity: dict = {}  # cache {"id": int, "username": str}
+SETUP_MODE = os.environ.get("SETUP_MODE", "") == "1"
+DRY_RUN = os.environ.get("BRIDGE_DRY_RUN", "") == "1"
+DB_PATH = os.environ.get("DB_PATH", "bridge.db")
+PORT = int(os.environ.get("PORT", "8787"))
+CLAIM_TTL_SECS = 600          # claim kedaluwarsa setelah 10 menit
+MAX_CLAIM = 10                # maks pesan per batch
+TELEGRAM_LIMIT = 4000         # di bawah batas 4096 karakter Telegram
+
+# ---------------------------------------------------------------- database
+
+def db() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS queue (
+            seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+            update_id  INTEGER UNIQUE NOT NULL,
+            chat_id    INTEGER NOT NULL,
+            chat_type  TEXT NOT NULL,
+            message_id INTEGER NOT NULL,
+            user_id    INTEGER NOT NULL,
+            text       TEXT NOT NULL,
+            status     TEXT NOT NULL DEFAULT 'pending',
+            claim_id   TEXT,
+            claimed_at REAL,
+            created_at REAL NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS seen_groups (
+            chat_id   INTEGER PRIMARY KEY,
+            title     TEXT NOT NULL DEFAULT '',
+            chat_type TEXT NOT NULL DEFAULT '',
+            last_seen REAL NOT NULL
+        )
+        """
+    )
+    return conn
+
+# ---------------------------------------------------------------- telegram
+
+def telegram_send(chat_id: int, text: str, reply_to: int | None = None) -> None:
+    """Kirim pesan ke Telegram, dipecah bila terlalu panjang."""
+    chunks = [text[i:i + TELEGRAM_LIMIT] for i in range(0, len(text), TELEGRAM_LIMIT)] or [""]
+    for i, chunk in enumerate(chunks):
+        payload: dict = {"chat_id": chat_id, "text": chunk}
+        if reply_to is not None and i == 0:
+            payload["reply_parameters"] = {"message_id": reply_to}
+        if DRY_RUN:
+            print(f"[dry-run] sendMessage {json.dumps(payload, ensure_ascii=False)}")
+            continue
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            resp.read()
+
+def bot_identity() -> dict:
+    """ID + username bot sendiri. ID terbaca dari awalan token; username dari
+    env TELEGRAM_BOT_USERNAME, atau diambil sekali dari getMe lalu di-cache."""
+    if _bot_identity:
+        return _bot_identity
+    bot_id = None
+    head = BOT_TOKEN.split(":", 1)[0]
+    if head.isdigit():
+        bot_id = int(head)
+    username = BOT_USERNAME
+    if not username and BOT_TOKEN and not DRY_RUN:
+        try:
+            req = urllib.request.Request(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/getMe")
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                me = json.loads(resp.read()).get("result", {})
+            username = (me.get("username") or "").lower()
+            bot_id = me.get("id", bot_id)
+        except Exception as exc:
+            print(f"getMe gagal, mention grup tidak bisa diverifikasi: {exc!r}")
+    _bot_identity.update({"id": bot_id, "username": username})
+    return _bot_identity
+
+def addressed_to_bot(msg: dict, text: str) -> bool:
+    """Di grup, pesan hanya untuk bot bila: reply ke pesan bot, mention
+    @username bot, text_mention ke bot, atau perintah /cmd@usernamebot.
+    Tanpa username bot yang diketahui, hanya reply yang bisa diverifikasi
+    (fail-closed untuk mention)."""
+    me = bot_identity()
+    reply_from = (msg.get("reply_to_message") or {}).get("from") or {}
+    if me["id"] and reply_from.get("id") == me["id"]:
+        return True
+    if me["username"] and (reply_from.get("username") or "").lower() == me["username"]:
+        return True
+    entities = msg.get("entities") or msg.get("caption_entities") or []
+    for ent in entities:
+        kind = ent.get("type")
+        if kind == "text_mention" and me["id"] and (ent.get("user") or {}).get("id") == me["id"]:
+            return True
+        if kind in ("mention", "bot_command") and me["username"]:
+            # offset/length Telegram dalam satuan UTF-16; untuk teks ASCII
+            # sama dengan indeks Python. Mention di awal pesan selalu aman.
+            frag = text[ent.get("offset", 0):ent.get("offset", 0) + ent.get("length", 0)].lower()
+            if frag == f"@{me['username']}" or frag.endswith(f"@{me['username']}"):
+                return True
+    return False
+
+def strip_bot_address(text: str) -> str:
+    """Buang mention/perintah pembuka (@usernamebot atau /cmd@usernamebot)
+    supaya teks yang diantrekan bersih."""
+    me = bot_identity()
+    if not me["username"]:
+        return text
+    stripped = text.lstrip()
+    lower = stripped.lower()
+    mention = f"@{me['username']}"
+    if lower.startswith(mention):
+        return stripped[len(mention):].lstrip(" :,-")
+    if lower.startswith("/") and f"@{me['username']}" in lower.split(None, 1)[0]:
+        parts = stripped.split(None, 1)
+        return parts[1] if len(parts) > 1 else ""
+    return text
+
+def record_seen_group(chat: dict) -> None:
+    """Catat grup tempat Anda terlihat, supaya ID-nya bisa diambil lewat
+    GET /bridge/groups untuk didaftarkan ke ALLOWED_CHAT_IDS. Hanya dipanggil
+    untuk pengirim yang lolos allowlist; orang lain tidak dicatat apa pun."""
+    conn = db()
+    try:
+        conn.execute(
+            "INSERT INTO seen_groups (chat_id, title, chat_type, last_seen)"
+            " VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,"
+            " chat_type=excluded.chat_type, last_seen=excluded.last_seen",
+            (chat.get("id"), chat.get("title", ""), chat.get("type", ""), time.time()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+def seen_groups() -> dict:
+    conn = db()
+    try:
+        rows = conn.execute(
+            "SELECT chat_id, title, chat_type, last_seen FROM seen_groups"
+            " ORDER BY last_seen DESC"
+        ).fetchall()
+        return {"groups": [
+            {"chat_id": r["chat_id"], "title": r["title"],
+             "chat_type": r["chat_type"], "last_seen": r["last_seen"],
+             "allowed": r["chat_id"] in ALLOWED_CHAT_IDS}
+            for r in rows
+        ]}
+    finally:
+        conn.close()
+
+# ---------------------------------------------------------------- logika inti
+
+def handle_update(update: dict) -> str:
+    """Proses satu update Telegram. Mengembalikan status untuk log/test."""
+    msg = update.get("message") or update.get("edited_message")
+    if not msg or not msg.get("from"):
+        return "ignored:no-message"
+
+    user_id = msg["from"]["id"]
+    chat = msg.get("chat", {})
+    chat_id, chat_type = chat.get("id"), chat.get("type", "")
+
+    # Mode setup sementara: balas ID pengirim di chat pribadi, lalu matikan.
+    if SETUP_MODE and chat_type == "private":
+        telegram_send(chat_id, f"ID numerik Telegram Anda: {user_id}")
+        return "setup:id-sent"
+
+    # Gerbang utama: bukan Anda -> buang total, jangan simpan, jangan balas.
+    if user_id not in ALLOWED_USER_IDS:
+        return "ignored:not-allowed-user"
+
+    text = msg.get("text") or msg.get("caption") or ""
+
+    if chat_type != "private":
+        # Catat grupnya dulu (hanya untuk Anda) supaya ID grup bisa
+        # diambil dan didaftarkan, walau grup ini belum diizinkan.
+        record_seen_group(chat)
+        # Di grup hanya grup terdaftar; chat pribadi Anda selalu boleh.
+        if chat_id not in ALLOWED_CHAT_IDS:
+            return "ignored:chat-not-allowed"
+        # Di grup terdaftar pun hanya mention/reply/perintah ke bot yang
+        # masuk antrean, tidak bergantung pada privacy mode Telegram.
+        if not addressed_to_bot(msg, text):
+            return "ignored:not-addressed-to-bot"
+        text = strip_bot_address(text)
+
+    if not text:
+        return "ignored:no-text"  # foto/voice/dokumen: fase berikutnya
+
+    conn = db()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO queue"
+            " (update_id, chat_id, chat_type, message_id, user_id, text, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (update["update_id"], chat_id, chat_type, msg["message_id"],
+             user_id, text, time.time()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return "queued"
+
+def queue_status() -> dict:
+    conn = db()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS latest"
+            " FROM queue WHERE status = 'pending'"
+        ).fetchone()
+        return {"pending": row["n"], "latest_seq": row["latest"]}
+    finally:
+        conn.close()
+
+def claim_batch() -> dict:
+    """Ambil batch pesan tertua dari satu chat. Satu batch aktif pada satu waktu."""
+    conn = db()
+    try:
+        now = time.time()
+        # Claim lama yang kedaluwarsa dikembalikan ke antrean.
+        conn.execute(
+            "UPDATE queue SET status='pending', claim_id=NULL"
+            " WHERE status='claimed' AND claimed_at < ?",
+            (now - CLAIM_TTL_SECS,),
+        )
+        busy = conn.execute(
+            "SELECT COUNT(*) AS n FROM queue WHERE status='claimed'"
+        ).fetchone()["n"]
+        if busy:
+            conn.commit()
+            return {"messages": [], "busy": True}
+
+        first = conn.execute(
+            "SELECT chat_id FROM queue WHERE status='pending' ORDER BY seq LIMIT 1"
+        ).fetchone()
+        if not first:
+            conn.commit()
+            return {"messages": [], "busy": False}
+
+        rows = conn.execute(
+            "SELECT * FROM queue WHERE status='pending' AND chat_id=?"
+            " ORDER BY seq LIMIT ?",
+            (first["chat_id"], MAX_CLAIM),
+        ).fetchall()
+        claim_id = uuid.uuid4().hex
+        conn.executemany(
+            "UPDATE queue SET status='claimed', claim_id=?, claimed_at=? WHERE seq=?",
+            [(claim_id, now, r["seq"]) for r in rows],
+        )
+        conn.commit()
+        return {
+            "claim_id": claim_id,
+            "busy": False,
+            "messages": [
+                {
+                    "seq": r["seq"],
+                    "chat_id": r["chat_id"],
+                    "chat_type": r["chat_type"],
+                    "message_id": r["message_id"],
+                    "text": r["text"],
+                }
+                for r in rows
+            ],
+        }
+    finally:
+        conn.close()
+
+def send_reply(claim_id: str, text: str) -> dict:
+    conn = db()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM queue WHERE claim_id=? ORDER BY seq", (claim_id,)
+        ).fetchall()
+        if not rows:
+            return {"ok": False, "error": "claim tidak dikenal"}
+        if all(r["status"] == "replied" for r in rows):
+            return {"ok": True, "duplicate": True}  # idempoten: jangan kirim dua kali
+        chat_id = rows[0]["chat_id"]
+        reply_to = rows[-1]["message_id"]
+    finally:
+        conn.close()
+
+    telegram_send(chat_id, text, reply_to=reply_to)
+
+    conn = db()
+    try:
+        conn.execute(
+            "UPDATE queue SET status='replied' WHERE claim_id=?", (claim_id,)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "duplicate": False}
+
+def release_claim(claim_id: str) -> dict:
+    conn = db()
+    try:
+        conn.execute(
+            "UPDATE queue SET status='pending', claim_id=NULL"
+            " WHERE claim_id=? AND status='claimed'",
+            (claim_id,),
+        )
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
+# ---------------------------------------------------------------- HTTP
+
+class Handler(BaseHTTPRequestHandler):
+    def _json(self, code: int, obj: dict) -> None:
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        if not length:
+            return {}
+        return json.loads(self.rfile.read(length) or b"{}")
+
+    def _api_key_ok(self) -> bool:
+        given = self.headers.get("X-Api-Key", "")
+        return bool(BRIDGE_API_KEY) and hmac.compare_digest(given, BRIDGE_API_KEY)
+
+    def do_GET(self):  # noqa: N802
+        if self.path == "/health":
+            self._json(200, {"ok": True})
+        elif self.path == "/bridge/status":
+            # Sengaja publik & minim: hanya jumlah antrean, tanpa isi/ID.
+            # Paling buruk orang tahu ada pesan menunggu; ia tidak bisa
+            # menyuntikkan pesan karena claim butuh kunci API dan antrean
+            # hanya terisi lewat webhook Telegram terverifikasi + allowlist.
+            self._json(200, queue_status())
+        elif self.path == "/bridge/groups":
+            # Daftar grup yang pernah terlihat dari Anda; butuh kunci API
+            # karena memuat ID + nama grup.
+            if not self._api_key_ok():
+                self._json(403, {"ok": False})
+                return
+            self._json(200, seen_groups())
+        else:
+            self._json(404, {"ok": False})
+
+    def do_POST(self):  # noqa: N802
+        try:
+            if self.path == "/telegram/webhook":
+                secret = self.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+                if not WEBHOOK_SECRET or not hmac.compare_digest(secret, WEBHOOK_SECRET):
+                    self._json(403, {"ok": False})
+                    return
+                result = handle_update(self._body())
+                print(f"webhook: {result}")
+                self._json(200, {"ok": True})  # selalu 200 agar Telegram tak retry
+            elif self.path in ("/bridge/claim", "/bridge/reply", "/bridge/release"):
+                if not self._api_key_ok():
+                    self._json(403, {"ok": False})
+                    return
+                body = self._body()
+                if self.path == "/bridge/claim":
+                    self._json(200, claim_batch())
+                elif self.path == "/bridge/reply":
+                    self._json(200, send_reply(body["claim_id"], body["text"]))
+                else:
+                    self._json(200, release_claim(body["claim_id"]))
+            else:
+                self._json(404, {"ok": False})
+        except Exception as exc:  # jangan bocorkan detail ke pemanggil
+            print(f"error: {exc!r}")
+            self._json(500, {"ok": False})
+
+    def log_message(self, *args):  # senyapkan log akses bawaan
+        pass
+
+if __name__ == "__main__":
+    missing = [n for n, v in [
+        ("TELEGRAM_BOT_TOKEN", BOT_TOKEN),
+        ("TELEGRAM_WEBHOOK_SECRET", WEBHOOK_SECRET),
+        ("BRIDGE_API_KEY", BRIDGE_API_KEY),
+    ] if not v]
+    if missing and not DRY_RUN:
+        raise SystemExit(f"Environment belum diisi: {', '.join(missing)}")
+    if not ALLOWED_USER_IDS and not SETUP_MODE:
+        raise SystemExit("ALLOWED_USER_IDS kosong; isi ID Anda atau nyalakan SETUP_MODE=1 sementara")
+    db().close()
+    print(f"Jembatan Telegram jalan di port {PORT} (dry_run={DRY_RUN}, setup={SETUP_MODE})")
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
