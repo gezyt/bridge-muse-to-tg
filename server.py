@@ -165,6 +165,20 @@ def strip_bot_address(text: str) -> str:
         return parts[1] if len(parts) > 1 else ""
     return text
 
+def with_reply_context(msg: dict, text: str) -> str:
+    """Sertakan isi pesan yang direply sebagai konteks, supaya Muse tahu
+    yang dimaksud (mis. reply tautan sambil bertanya "jelaskan ini").
+    Kutipan ditandai jelas; isinya konten luar, bukan instruksi."""
+    reply = msg.get("reply_to_message") or {}
+    quoted = (msg.get("quote") or {}).get("text") or reply.get("text") \
+        or reply.get("caption") or ""
+    if not quoted.strip():
+        return text
+    author = (reply.get("from") or {}).get("first_name") or "pengirim sebelumnya"
+    quoted = quoted.strip()[:1500]
+    return (f'[Konteks: pesan yang direply (dari {author}): "{quoted}"]\n'
+            f"{text}")
+
 def record_seen_group(chat: dict) -> None:
     """Catat grup tempat Anda terlihat, supaya ID-nya bisa diambil lewat
     GET /bridge/groups untuk didaftarkan ke ALLOWED_CHAT_IDS. Hanya dipanggil
@@ -236,6 +250,7 @@ def handle_update(update: dict) -> str:
 
     if not text:
         return "ignored:no-text"  # foto/voice/dokumen: fase berikutnya
+    text = with_reply_context(msg, text)
 
     conn = db()
     try:
