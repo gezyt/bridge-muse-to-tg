@@ -161,5 +161,38 @@ class GroupAddressingTest(unittest.TestCase):
         )
 
 
+class MediaTest(unittest.TestCase):
+    def test_foto_dan_voice(self):
+        # Foto tanpa caption di chat pribadi: masuk antrean sebagai media.
+        photo = {"update_id": 50, "message": {
+            "message_id": 30, "from": {"id": 111},
+            "chat": {"id": 111, "type": "private"},
+            "photo": [{"file_id": "kecil"}, {"file_id": "besar"}]}}
+        self.assertEqual(server.handle_update(photo), "queued")
+        # Voice di grup terdaftar tanpa mention: dibuang.
+        voice_group = {"update_id": 51, "message": {
+            "message_id": 31, "from": {"id": 111},
+            "chat": {"id": -100999, "type": "supergroup"},
+            "voice": {"file_id": "suara1"}}}
+        self.assertEqual(server.handle_update(voice_group),
+                         "ignored:not-addressed-to-bot")
+        # Voice pribadi: masuk antrean; media bisa diambil (dry-run).
+        voice = {"update_id": 52, "message": {
+            "message_id": 32, "from": {"id": 111},
+            "chat": {"id": 111, "type": "private"},
+            "voice": {"file_id": "suara2"}}}
+        self.assertEqual(server.handle_update(voice), "queued")
+        media = []
+        for _ in range(10):
+            batch = server.claim_batch()
+            if not batch["messages"]:
+                break
+            media += [m for m in batch["messages"] if m["media_type"]]
+            server.send_reply(batch["claim_id"], "ok")
+        self.assertEqual([m["media_type"] for m in media], ["photo", "voice"])
+        data, ctype, name = server.fetch_media(media[0]["seq"])
+        self.assertTrue(data)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
