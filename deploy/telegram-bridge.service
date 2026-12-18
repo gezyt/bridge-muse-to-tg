@@ -1,0 +1,29 @@
+[Unit]
+Description=Jembatan Telegram ke Muse-Brain
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tgbridge
+Group=tgbridge
+WorkingDirectory=/opt/telegram-bridge
+EnvironmentFile=/opt/telegram-bridge/bridge.env
+ExecStart=/usr/bin/python3 /opt/telegram-bridge/server.py
+Restart=on-failure
+RestartSec=3
+
+# Batas sumber daya: jembatan tidak boleh mengganggu layanan lain.
+# Pemakaian normal terukur ±24 MB RAM, CPU diam 0%.
+MemoryMax=128M
+CPUQuota=20%
+
+# Pengerasan dasar
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/telegram-bridge
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
