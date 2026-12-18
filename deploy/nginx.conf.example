@@ -1,0 +1,14 @@
+server {
+    listen 443 ssl;
+    server_name bridge.example.com;
+
+    # Sesuaikan dengan sertifikat yang sudah dipakai di VPS.
+    ssl_certificate     /etc/letsencrypt/live/bridge.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/bridge.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
