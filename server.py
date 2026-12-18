@@ -512,15 +512,100 @@ class Handler(BaseHTTPRequestHandler):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jembatan Telegram Muse-Brain</title>
 <style>body{{font-family:system-ui,sans-serif;margin:0;min-height:100vh;
-display:grid;place-items:center;background:#0f172a;color:#e2e8f0}}
-main{{text-align:center;padding:2rem}}h1{{font-size:1.4rem;margin:.5rem 0}}
+display:grid;place-items:center;background:#070b16;color:#e2e8f0;overflow:hidden}}
+#bg{{position:fixed;inset:0;width:100%;height:100%}}
+main{{position:relative;text-align:center;padding:2rem;
+background:rgba(10,15,30,.55);border:1px solid rgba(96,165,250,.25);
+border-radius:1rem;backdrop-filter:blur(6px);margin:1rem}}
+h1{{font-size:1.4rem;margin:.5rem 0}}
 .dot{{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;
 background:#22c55e;margin-right:.4rem}}p{{color:#94a3b8}}</style></head>
-<body><main><div style="font-size:2.5rem">🌉</div>
+<body><canvas id="bg"></canvas><main><div style="font-size:2.5rem">🧠</div>
 <h1>Jembatan Telegram Muse-Brain</h1>
 <p><span class="dot"></span>Aktif &middot; antrean pesan: {pending}</p>
 <p>Server ini adalah API penghubung bot Telegram dengan Muse-Brain.<br>
-Tidak ada halaman lain di sini.</p></main></body></html>"""
+Tidak ada halaman lain di sini.</p></main>
+<script>
+// Latar jaringan saraf: simpul-simpul terhubung, denyut data mengalir
+// di sepanjang garisnya. Murni di browser pengunjung; berhenti saat
+// tab tersembunyi dan menghormati prefers-reduced-motion.
+(function () {{
+  const cv = document.getElementById('bg'), ctx = cv.getContext('2d');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W, H, nodes = [], pulses = [], mouse = {{x: -9999, y: -9999}}, raf;
+  function resize() {{
+    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.min(90, Math.max(35, Math.floor(W * H / 22000)));
+    nodes = Array.from({{length: n}}, () => ({{
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - .5) * .35, vy: (Math.random() - .5) * .35,
+      r: 1.2 + Math.random() * 1.8
+    }}));
+  }}
+  function spawnPulse() {{
+    if (pulses.length > 26 || nodes.length < 2) return;
+    const a = nodes[Math.floor(Math.random() * nodes.length)];
+    let best = null, bd = 1e9;
+    for (const b of nodes) {{
+      if (b === a) continue;
+      const d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+      if (d < bd) {{ bd = d; best = b; }}
+    }}
+    if (best && bd < 200 ** 2) pulses.push({{a, b: best, t: 0,
+      sp: .008 + Math.random() * .014}});
+  }}
+  function frame() {{
+    ctx.clearRect(0, 0, W, H);
+    for (const p of nodes) {{
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < 0 || p.x > W) p.vx *= -1;
+      if (p.y < 0 || p.y > H) p.vy *= -1;
+      const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy;
+      if (d2 < 130 ** 2 && d2 > 1) {{
+        const f = 14 / d2; p.x += dx * f; p.y += dy * f;
+      }}
+    }}
+    ctx.lineWidth = 1;
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {{
+      const a = nodes[i], b = nodes[j];
+      const d2 = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+      if (d2 < 150 ** 2) {{
+        ctx.strokeStyle = 'rgba(56,189,248,' + (0.20 * (1 - Math.sqrt(d2) / 150)) + ')';
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }}
+    }}
+    if (Math.random() < .25) spawnPulse();
+    pulses = pulses.filter(pu => pu.t <= 1);
+    for (const pu of pulses) {{
+      pu.t += pu.sp;
+      const x = pu.a.x + (pu.b.x - pu.a.x) * pu.t;
+      const y = pu.a.y + (pu.b.y - pu.a.y) * pu.t;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, 9);
+      g.addColorStop(0, 'rgba(34,211,238,.95)');
+      g.addColorStop(1, 'rgba(34,211,238,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fill();
+    }}
+    for (const p of nodes) {{
+      ctx.fillStyle = 'rgba(147,197,253,.9)';
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+    }}
+    raf = requestAnimationFrame(frame);
+  }}
+  addEventListener('resize', resize);
+  addEventListener('pointermove', e => {{ mouse.x = e.clientX; mouse.y = e.clientY; }});
+  document.addEventListener('visibilitychange', () => {{
+    if (document.hidden) cancelAnimationFrame(raf);
+    else if (!reduced) raf = requestAnimationFrame(frame);
+  }});
+  resize();
+  if (reduced) {{ frame(); cancelAnimationFrame(raf); }}
+  else raf = requestAnimationFrame(frame);
+}})();
+</script></body></html>"""
             body = html.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
