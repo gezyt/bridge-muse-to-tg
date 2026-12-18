@@ -68,7 +68,9 @@ total) — perilaku ini sudah tercakup uji otomatis `test_server.py`.
   Telegram); foto dilihat langsung, voice ditranskrip. Arah keluar juga bisa:
   balasan Muse dapat menyertakan foto (`sendPhoto`, caption sebagai
   teks balasan, maks 10 MB), jadi gambar yang dibuat Muse bisa
-  dikirim langsung ke chat/grup asal. Bila Anda me-reply sebuah pesan sambil mention bot, isi pesan
+  dikirim langsung ke chat/grup asal. Voice keluar juga bisa:
+  balasan menyertakan berkas OGG/OPUS dan terkirim sebagai voice
+  note (`sendVoice`), caption sebagai teks pendamping. Bila Anda me-reply sebuah pesan sambil mention bot, isi pesan
   yang direply ikut diteruskan sebagai konteks (ditandai sebagai
   kutipan), jadi Muse tahu yang dimaksud. Grup tempat Anda terlihat dicatat server; ID-nya bisa diambil Muse
   lewat `GET /bridge/groups` (butuh kunci API) untuk didaftarkan ke
