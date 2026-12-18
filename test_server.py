@@ -14,7 +14,7 @@ os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 import server  # noqa: E402
 
 def upd(update_id, user_id, chat_id, chat_type, text, message_id=1,
-        entities=None, reply_from=None, title=None):
+        entities=None, reply_from=None, title=None, reply_text=None):
     chat = {"id": chat_id, "type": chat_type}
     if title:
         chat["title"] = title
@@ -26,8 +26,11 @@ def upd(update_id, user_id, chat_id, chat_type, text, message_id=1,
     }
     if entities:
         msg["entities"] = entities
-    if reply_from:
-        msg["reply_to_message"] = {"message_id": 99, "from": reply_from}
+    if reply_from or reply_text:
+        msg["reply_to_message"] = {"message_id": 99,
+                                   "from": reply_from or {"id": user_id}}
+        if reply_text:
+            msg["reply_to_message"]["text"] = reply_text
     return {"update_id": update_id, "message": msg}
 
 def mention(text, name="@yourbot"):
@@ -133,6 +136,21 @@ class GroupAddressingTest(unittest.TestCase):
                                                 "length": len("/tanya@yourbot")}])),
             "queued",
         )
+        # Mention sambil reply pesan sendiri (mis. tautan): konteks kutipan
+        # ikut masuk antrean.
+        self.assertEqual(
+            server.handle_update(upd(
+                44, 111, -100999, "supergroup",
+                "@yourbot jelaskan ini apa ya!", 24,
+                entities=mention("@yourbot jelaskan ini apa ya!"),
+                reply_text="https://example.com/repo")),
+            "queued",
+        )
+        batch = server.claim_batch()
+        texts = [m["text"] for m in batch["messages"]]
+        self.assertTrue(any("https://example.com/repo" in x
+                            and "jelaskan ini" in x for x in texts))
+        server.release_claim(batch["claim_id"])
         # Perintah tanpa alamat bot di grup: dibuang.
         self.assertEqual(
             server.handle_update(upd(43, 111, -100999, "supergroup",
