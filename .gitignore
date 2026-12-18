@@ -1,0 +1,19 @@
+# Rahasia — tidak pernah masuk repo
+bridge.env
+*.env
+!deploy/env.example
+.env
+
+# Data runtime
+*.db
+*.db-journal
+*.sqlite3
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Lain-lain
+.DS_Store
+*.log
