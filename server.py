@@ -21,6 +21,7 @@ import json
 import os
 import sqlite3
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -70,6 +71,10 @@ def db() -> sqlite3.Connection:
         )
         """
     )
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(queue)")}
+    for col in ("media_type", "media_file_id"):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE queue ADD COLUMN {col} TEXT")
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS seen_groups (
@@ -234,6 +239,13 @@ def handle_update(update: dict) -> str:
         return "ignored:not-allowed-user"
 
     text = msg.get("text") or msg.get("caption") or ""
+    media_type = media_file_id = None
+    if msg.get("photo"):
+        media_type = "photo"
+        media_file_id = msg["photo"][-1]["file_id"]  # ukuran terbesar
+    elif msg.get("voice"):
+        media_type = "voice"
+        media_file_id = msg["voice"]["file_id"]
 
     if chat_type != "private":
         # Catat grupnya dulu (hanya untuk Anda) supaya ID grup bisa
@@ -248,18 +260,21 @@ def handle_update(update: dict) -> str:
             return "ignored:not-addressed-to-bot"
         text = strip_bot_address(text)
 
+    if not text and not media_type:
+        return "ignored:no-text"  # dokumen/stiker/dll belum didukung
     if not text:
-        return "ignored:no-text"  # foto/voice/dokumen: fase berikutnya
+        text = "[foto]" if media_type == "photo" else "[voice note]"
     text = with_reply_context(msg, text)
 
     conn = db()
     try:
         conn.execute(
             "INSERT OR IGNORE INTO queue"
-            " (update_id, chat_id, chat_type, message_id, user_id, text, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            " (update_id, chat_id, chat_type, message_id, user_id, text,"
+            "  media_type, media_file_id, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (update["update_id"], chat_id, chat_type, msg["message_id"],
-             user_id, text, time.time()),
+             user_id, text, media_type, media_file_id, time.time()),
         )
         conn.commit()
     finally:
@@ -323,6 +338,7 @@ def claim_batch() -> dict:
                     "chat_type": r["chat_type"],
                     "message_id": r["message_id"],
                     "text": r["text"],
+                    "media_type": r["media_type"],
                 }
                 for r in rows
             ],
@@ -370,6 +386,42 @@ def release_claim(claim_id: str) -> dict:
     finally:
         conn.close()
 
+MAX_MEDIA_BYTES = 20 * 1024 * 1024  # batas unduh berkas bot Telegram
+
+def fetch_media(seq: int):
+    """Ambil berkas foto/voice untuk satu baris antrean dari Telegram.
+    Mengembalikan (bytes, content_type, nama_berkas) atau None.
+    Token bot hanya dipakai di server ini; Muse menerima bytes-nya saja."""
+    conn = db()
+    try:
+        row = conn.execute(
+            "SELECT media_type, media_file_id FROM queue WHERE seq=?", (seq,)
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row or not row["media_file_id"]:
+        return None
+    if DRY_RUN:
+        return (b"media-uji", "application/octet-stream", f"media-{seq}.bin")
+    with urllib.request.urlopen(
+        f"https://api.telegram.org/bot{BOT_TOKEN}/getFile?"
+        + urllib.parse.urlencode({"file_id": row["media_file_id"]}),
+        timeout=30,
+    ) as resp:
+        file_path = json.loads(resp.read())["result"]["file_path"]
+    with urllib.request.urlopen(
+        f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_path}", timeout=60
+    ) as resp:
+        data = resp.read(MAX_MEDIA_BYTES + 1)
+    if len(data) > MAX_MEDIA_BYTES:
+        return None
+    ext = file_path.rsplit(".", 1)[-1].lower() if "." in file_path else "bin"
+    ctype = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+             "ogg": "audio/ogg", "oga": "audio/ogg",
+             "mp3": "audio/mpeg", "m4a": "audio/mp4"}.get(
+                 ext, "application/octet-stream")
+    return (data, ctype, f"{row['media_type']}-{seq}.{ext}")
+
 # ---------------------------------------------------------------- HTTP
 
 class Handler(BaseHTTPRequestHandler):
@@ -400,6 +452,29 @@ class Handler(BaseHTTPRequestHandler):
             # menyuntikkan pesan karena claim butuh kunci API dan antrean
             # hanya terisi lewat webhook Telegram terverifikasi + allowlist.
             self._json(200, queue_status())
+        elif self.path.startswith("/bridge/media"):
+            # Berkas foto/voice satu pesan antrean; butuh kunci API.
+            if not self._api_key_ok():
+                self._json(403, {"ok": False})
+                return
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                seq = int(qs["seq"][0])
+            except Exception:
+                self._json(400, {"ok": False})
+                return
+            media = fetch_media(seq)
+            if not media:
+                self._json(404, {"ok": False})
+                return
+            data, ctype, filename = media
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition",
+                             f'attachment; filename="{filename}"')
+            self.end_headers()
+            self.wfile.write(data)
         elif self.path == "/bridge/groups":
             # Daftar grup yang pernah terlihat dari Anda; butuh kunci API
             # karena memuat ID + nama grup.
