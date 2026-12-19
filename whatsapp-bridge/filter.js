@@ -1,0 +1,70 @@
+// Saringan pesan WhatsApp: hanya pemilik (nomor Pak Gun) yang dilayani.
+// Di grup: hanya grup terdaftar + pemicu (/muse, mention bot, quote bot).
+// Pengirim lain dibuang dan tidak disimpan.
+
+function jidNumber(jid) {
+  return String(jid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+}
+
+function normalizeAllowed(list) {
+  return new Set(String(list || '').split(',').map(s => s.trim()).filter(Boolean)
+    .map(s => s.includes('@') ? s : s.replace(/\D/g, '') + '@s.whatsapp.net'));
+}
+
+function extractText(msg) {
+  const m = msg.message || {};
+  return m.conversation || m.extendedTextMessage?.text ||
+    m.imageMessage?.caption || m.videoMessage?.caption || '';
+}
+
+function quotedContext(msg) {
+  const ctx = msg.message?.extendedTextMessage?.contextInfo ||
+    msg.message?.imageMessage?.contextInfo ||
+    msg.message?.audioMessage?.contextInfo;
+  const q = ctx?.quotedMessage;
+  if (!q) return null;
+  const text = q.conversation || q.extendedTextMessage?.text ||
+    q.imageMessage?.caption || '';
+  return { text: text.slice(0, 1500), participant: ctx.participant || '',
+           stanzaId: ctx.stanzaId || '' };
+}
+
+function mediaType(msg) {
+  const m = msg.message || {};
+  if (m.imageMessage) return 'photo';
+  if (m.audioMessage) return 'voice';
+  return null;
+}
+
+// Mengembalikan {text, media_type} bila pesan lolos, atau null bila dibuang.
+function evaluate(msg, cfg) {
+  if (!msg || msg.key?.fromMe) return null;
+  const chatJid = msg.key?.remoteJid || '';
+  const isGroup = chatJid.endsWith('@g.us');
+  const senderJid = isGroup ? (msg.key?.participant || '') : chatJid;
+  if (!cfg.allowedUsers.has(senderJid)) return null;      // bukan Pak Gun
+  let text = extractText(msg).trim();
+  const media = mediaType(msg);
+  if (isGroup) {
+    if (!cfg.allowedGroups.has(chatJid)) return null;    // grup tak terdaftar
+    const ctx = msg.message?.extendedTextMessage?.contextInfo;
+    const mentioned = (ctx?.mentionedJid || []).includes(cfg.botJid);
+    const quotedBot = ctx?.participant === cfg.botJid;
+    const prefixed = /^\/muse\b/i.test(text);
+    if (!mentioned && !quotedBot && !prefixed) return null;
+    text = text.replace(/^\/muse\b/i, '').trim();
+    if (cfg.botNumber) {
+      text = text.replace(new RegExp('@' + cfg.botNumber + '\\b', 'g'), '').trim();
+    }
+  }
+  if (!text && !media) return null;
+  const quote = quotedContext(msg);
+  if (quote && quote.text) {
+    text = `[Konteks: pesan yang direply: "${quote.text}"]\n${text}`;
+  }
+  return { text: text || (media === 'photo' ? '[foto]' : '[voice note]'),
+           media_type: media, chat_jid: chatJid, is_group: isGroup,
+           message_id: msg.key.id };
+}
+
+module.exports = { jidNumber, normalizeAllowed, extractText, evaluate };
