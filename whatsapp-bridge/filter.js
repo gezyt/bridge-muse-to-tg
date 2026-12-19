@@ -68,7 +68,10 @@ function evaluate(msg, cfg) {
     const quotedBot = ctx?.participant === cfg.botJid ||
       (cfg.botLid && ctx?.participant === cfg.botLid);
     const prefixed = /^\/muse\b/i.test(text);
-    if (!mentioned && !quotedBot && !prefixed) return null;
+    // Voice note tidak punya caption untuk mention; keputusan pemilik:
+    // voice beliau di grup terdaftar selalu dilayani.
+    const voiceOwner = media === 'voice';
+    if (!mentioned && !quotedBot && !prefixed && !voiceOwner) return null;
     text = text.replace(/^\/muse\b/i, '').trim();
     if (cfg.botNumber) {
       text = text.replace(new RegExp('@' + cfg.botNumber + '\\b', 'g'), '').trim();
