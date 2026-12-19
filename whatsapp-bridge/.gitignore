@@ -1,0 +1,6 @@
+node_modules/
+auth/
+media/
+bridge.db
+.env
+*.log
