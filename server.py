@@ -511,26 +511,26 @@ class Handler(BaseHTTPRequestHandler):
 <html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Muse — Jembatan Telegram &amp; WhatsApp</title>
-<style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;
-display:grid;place-items:center;background:#070b16;color:#e2e8f0;overflow:hidden}
-#bg{position:fixed;inset:0;width:100%;height:100%}
-main{position:relative;text-align:center;padding:2.2rem 2.4rem;max-width:44rem;
+<style>body{{font-family:system-ui,sans-serif;margin:0;min-height:100vh;
+display:grid;place-items:center;background:#070b16;color:#e2e8f0;overflow:hidden}}
+#bg{{position:fixed;inset:0;width:100%;height:100%}}
+main{{position:relative;text-align:center;padding:2.2rem 2.4rem;max-width:44rem;
 background:rgba(10,15,30,.62);border:1px solid rgba(96,165,250,.3);
-border-radius:1.2rem;backdrop-filter:blur(6px);margin:1rem}
-h1{font-size:clamp(2rem,6vw,3rem);margin:.4rem 0;line-height:1.15}
-.grad{background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6,#fbbf24);
--webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{font-size:clamp(1.15rem,3.4vw,1.45rem);color:#cbd5e1;line-height:1.55;margin:.6rem 0}
-.status{font-size:clamp(1.1rem,3vw,1.3rem);font-weight:600;color:#4ade80;margin:.8rem 0}
-.dot{display:inline-block;width:.8rem;height:.8rem;border-radius:50%;
-background:#22c55e;margin-right:.45rem;box-shadow:0 0 10px #22c55e}
-.feat{display:flex;flex-wrap:wrap;gap:.55rem;justify-content:center;margin:1.1rem 0 .4rem}
-.feat span{font-size:clamp(1rem,2.8vw,1.15rem);font-weight:600;padding:.45rem .9rem;
-border-radius:999px;border:1px solid;background:rgba(15,23,42,.55)}
-.c1{color:#7dd3fc;border-color:#38bdf8}.c2{color:#c4b5fd;border-color:#a78bfa}
-.c3{color:#f9a8d4;border-color:#f472b6}.c4{color:#fcd34d;border-color:#fbbf24}
-.c5{color:#6ee7b7;border-color:#34d399}.c6{color:#fca5a5;border-color:#f87171}
-.foot{font-size:clamp(1rem,2.8vw,1.12rem);color:#94a3b8;line-height:1.55;margin-top:1rem}
+border-radius:1.2rem;backdrop-filter:blur(6px);margin:1rem}}
+h1{{font-size:clamp(2rem,6vw,3rem);margin:.4rem 0;line-height:1.15}}
+.grad{{background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6,#fbbf24);
+-webkit-background-clip:text;background-clip:text;color:transparent}}
+.sub{{font-size:clamp(1.15rem,3.4vw,1.45rem);color:#cbd5e1;line-height:1.55;margin:.6rem 0}}
+.status{{font-size:clamp(1.1rem,3vw,1.3rem);font-weight:600;color:#4ade80;margin:.8rem 0}}
+.dot{{display:inline-block;width:.8rem;height:.8rem;border-radius:50%;
+background:#22c55e;margin-right:.45rem;box-shadow:0 0 10px #22c55e}}
+.feat{{display:flex;flex-wrap:wrap;gap:.55rem;justify-content:center;margin:1.1rem 0 .4rem}}
+.feat span{{font-size:clamp(1rem,2.8vw,1.15rem);font-weight:600;padding:.45rem .9rem;
+border-radius:999px;border:1px solid;background:rgba(15,23,42,.55)}}
+.c1{{color:#7dd3fc;border-color:#38bdf8}}.c2{{color:#c4b5fd;border-color:#a78bfa}}
+.c3{{color:#f9a8d4;border-color:#f472b6}}.c4{{color:#fcd34d;border-color:#fbbf24}}
+.c5{{color:#6ee7b7;border-color:#34d399}}.c6{{color:#fca5a5;border-color:#f87171}}
+.foot{{font-size:clamp(1rem,2.8vw,1.12rem);color:#94a3b8;line-height:1.55;margin-top:1rem}}
 </style></head>
 <body><canvas id="bg"></canvas><main><div style="font-size:3.4rem">🧠</div>
 <h1><span class="grad">Muse</span></h1>
