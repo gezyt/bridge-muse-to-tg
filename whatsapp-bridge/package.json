@@ -1,0 +1,9 @@
+{
+  "name": "whatsapp-bridge",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Jembatan WhatsApp nomor cadangan (private saja) ke Muse-Brain",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js", "test": "node test_filter.js" },
+  "dependencies": { "@whiskeysockets/baileys": "^7.2.4" }
+}
