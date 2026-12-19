@@ -38,8 +38,12 @@ async function startWhatsApp() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   sock = makeWASocket({ auth: state, printQRInTerminal: false });
   sock.ev.on('creds.update', saveCreds);
+  let pairingRequested = false;
   sock.ev.on('connection.update', async (u) => {
-    if (u.qr && BOT_NUMBER && !state.creds.registered) {
+    if (u.qr && BOT_NUMBER && !state.creds.registered && !pairingRequested) {
+      // Minta kode sekali saja: permintaan berikutnya membatalkan kode
+      // sebelumnya dan bisa kena rate limit. Kedaluwarsa? Restart service.
+      pairingRequested = true;
       const code = await sock.requestPairingCode(BOT_NUMBER);
       console.log('Kode pairing (masukkan di HP nomor cadangan):', code);
     } else if (u.qr) {
@@ -47,6 +51,7 @@ async function startWhatsApp() {
     }
     if (u.connection === 'open') {
       cfg.botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+      cfg.botLid = sock.user.lid ? sock.user.lid.split(':')[0] + '@lid' : '';
       cfg.botNumber = jidNumber(cfg.botJid);
       console.log('Terhubung sebagai', cfg.botJid);
     }
