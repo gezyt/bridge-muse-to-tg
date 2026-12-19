@@ -45,4 +45,10 @@ const quoteFoto = { key: { remoteJid: '120363000000000000@g.us',
     stanzaId: 'H', quotedMessage: { imageMessage: { caption: 'Sowan' } } } } } };
 assert.strictEqual(evaluate(quoteFoto, cfg).media_type, 'photo',
   'foto yang direply ikut terbawa');
-console.log('13/13 tes saringan lulus');
+const fotoMention = { key: { remoteJid: '120363000000000000@g.us',
+  participant: PAK, id: 'I' }, message: { imageMessage: {
+  caption: '@GEZY jelaskan foto ini',
+  contextInfo: { mentionedJid: ['227290491420906@lid'] } } } };
+assert.strictEqual(evaluate(fotoMention, cfg).media_type, 'photo',
+  'foto caption mention di grup lolos');
+console.log('14/14 tes saringan lulus');
