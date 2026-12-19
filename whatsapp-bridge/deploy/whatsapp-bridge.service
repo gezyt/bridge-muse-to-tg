@@ -1,0 +1,20 @@
+[Unit]
+Description=Jembatan WhatsApp Muse-Brain (nomor cadangan)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wabridge
+WorkingDirectory=/opt/whatsapp-bridge
+EnvironmentFile=/opt/whatsapp-bridge/.env
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/whatsapp-bridge
+
+[Install]
+WantedBy=multi-user.target
