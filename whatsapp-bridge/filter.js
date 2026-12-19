@@ -49,12 +49,19 @@ function evaluate(msg, cfg) {
   if (!cfg.allowedUsers.has(senderJid) &&
       !cfg.allowedUsers.has(senderAlt)) return null;       // bukan Pak Gun
   let text = extractText(msg).trim();
-  const media = mediaType(msg);
+  const quote0 = quotedContext(msg);
+  const media = mediaType(msg) ||
+    (quote0 && msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage
+      ? 'photo' : null);
   if (isGroup) {
     if (!cfg.allowedGroups.has(chatJid)) return null;    // grup tak terdaftar
     const ctx = msg.message?.extendedTextMessage?.contextInfo;
     const mentioned = (ctx?.mentionedJid || []).some(j =>
-      j === cfg.botJid || j === cfg.botLid);
+      j === cfg.botJid || j === cfg.botLid) ||
+      // Mention tampil sebagai nama kontak (@GEZY); JID-nya bisa LID yang
+      // belum dikenal server. Pengirim sudah pasti pemilik, jadi mention
+      // apa pun dari pemilik di grup terdaftar dianggap memanggil bot.
+      (ctx?.mentionedJid || []).length > 0;
     const quotedBot = ctx?.participant === cfg.botJid ||
       (cfg.botLid && ctx?.participant === cfg.botLid);
     const prefixed = /^\/muse\b/i.test(text);
