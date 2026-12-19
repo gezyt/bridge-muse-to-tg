@@ -51,4 +51,12 @@ const fotoMention = { key: { remoteJid: '120363000000000000@g.us',
   contextInfo: { mentionedJid: ['227290491420906@lid'] } } } };
 assert.strictEqual(evaluate(fotoMention, cfg).media_type, 'photo',
   'foto caption mention di grup lolos');
-console.log('14/14 tes saringan lulus');
+const voiceGrup = { key: { remoteJid: '120363000000000000@g.us',
+  participant: PAK, id: 'J' }, message: { audioMessage: { ptt: true } } };
+assert.strictEqual(evaluate(voiceGrup, cfg).media_type, 'voice',
+  'voice pemilik di grup terdaftar selalu dilayani');
+const voiceGrupLain = { key: { remoteJid: '120363000000000000@g.us',
+  participant: LAIN, id: 'K' }, message: { audioMessage: { ptt: true } } };
+assert.strictEqual(evaluate(voiceGrupLain, cfg), null,
+  'voice orang lain di grup tetap dibuang');
+console.log('16/16 tes saringan lulus');
