@@ -11,6 +11,17 @@ function normalizeAllowed(list) {
     .map(s => s.includes('@') ? s : s.replace(/\D/g, '') + '@s.whatsapp.net'));
 }
 
+function unwrap(msg) {
+  let m = msg.message || {};
+  for (let i = 0; i < 3; i++) {
+    const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message ||
+      m.viewOnceMessageV2?.message || m.documentWithCaptionMessage?.message;
+    if (!inner) break;
+    m = inner;
+  }
+  return { ...msg, message: m };
+}
+
 function extractText(msg) {
   const m = msg.message || {};
   return m.conversation || m.extendedTextMessage?.text ||
@@ -37,7 +48,8 @@ function mediaType(msg) {
 }
 
 // Mengembalikan {text, media_type} bila pesan lolos, atau null bila dibuang.
-function evaluate(msg, cfg) {
+function evaluate(rawMsg, cfg) {
+  const msg = unwrap(rawMsg || {});
   if (!msg || msg.key?.fromMe) return null;
   const chatJid = msg.key?.remoteJid || '';
   const isGroup = chatJid.endsWith('@g.us');
@@ -87,4 +99,4 @@ function evaluate(msg, cfg) {
            message_id: msg.key.id };
 }
 
-module.exports = { jidNumber, normalizeAllowed, extractText, evaluate };
+module.exports = { jidNumber, normalizeAllowed, extractText, evaluate, unwrap };
