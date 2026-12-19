@@ -54,6 +54,12 @@ async function startWhatsApp() {
     if (u.connection === 'open') {
       cfg.botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
       cfg.botLid = sock.user.lid ? sock.user.lid.split(':')[0] + '@lid' : '';
+      try {
+        const lid = await sock.signalRepository?.lidMapping
+          ?.getLIDForPN(cfg.botJid);
+        if (lid) cfg.botLid = lid.split(':')[0] + '@lid';
+      } catch {}
+      console.log('Bot LID:', cfg.botLid || '(belum dikenal)');
       cfg.botNumber = jidNumber(cfg.botJid);
       console.log('Terhubung sebagai', cfg.botJid);
     }
@@ -86,7 +92,14 @@ async function startWhatsApp() {
       let mediaPath = null;
       if (hit.media_type) {
         try {
-          const buf = await downloadMediaMessage(msg, 'buffer', {});
+          // Foto bisa ada di pesan ini sendiri atau di pesan yang direply.
+          const ctx = msg.message?.extendedTextMessage?.contextInfo;
+          const target = msg.message?.imageMessage || msg.message?.audioMessage
+            ? msg
+            : { key: { remoteJid: chatJid, id: ctx?.stanzaId,
+                       participant: ctx?.participant },
+                message: ctx?.quotedMessage };
+          const buf = await downloadMediaMessage(target, 'buffer', {});
           const ext = hit.media_type === 'photo' ? 'jpg' : 'ogg';
           mediaPath = path.join(MEDIA_DIR, `${msg.key.id}.${ext}`);
           fs.writeFileSync(mediaPath, buf);
