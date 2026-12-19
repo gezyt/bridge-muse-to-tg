@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
-const { normalizeAllowed, evaluate, jidNumber } = require('./filter');
+const { normalizeAllowed, evaluate, jidNumber, unwrap } = require('./filter');
 
 const PORT = Number(process.env.PORT || 8788);
 const API_KEY = process.env.BRIDGE_API_KEY || '';
@@ -88,6 +88,15 @@ async function startWhatsApp() {
         }
       }
       const hit = evaluate(msg, cfg);
+      if (process.env.BRIDGE_DEBUG) {
+        const m = unwrap(msg).message || {};
+        console.log('[debug] upsert', type, chatJid,
+          'fromMe=' + !!msg.key?.fromMe,
+          'participant=' + (msg.key?.participant || '-'),
+          'participantAlt=' + (msg.key?.participantAlt || '-'),
+          'tipe=' + Object.keys(m).join(','),
+          'lolos=' + !!hit);
+      }
       if (!hit) continue;
       let mediaPath = null;
       if (hit.media_type) {
