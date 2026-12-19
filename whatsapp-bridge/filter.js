@@ -41,15 +41,22 @@ function evaluate(msg, cfg) {
   if (!msg || msg.key?.fromMe) return null;
   const chatJid = msg.key?.remoteJid || '';
   const isGroup = chatJid.endsWith('@g.us');
+  // Baileys 7: pengirim bisa tampil sebagai @lid; nomor teleponnya ada
+  // di remoteJidAlt (DM) / participantAlt (grup). Cek kedua identitas.
   const senderJid = isGroup ? (msg.key?.participant || '') : chatJid;
-  if (!cfg.allowedUsers.has(senderJid)) return null;      // bukan Pak Gun
+  const senderAlt = isGroup ? (msg.key?.participantAlt || '')
+                            : (msg.key?.remoteJidAlt || '');
+  if (!cfg.allowedUsers.has(senderJid) &&
+      !cfg.allowedUsers.has(senderAlt)) return null;       // bukan Pak Gun
   let text = extractText(msg).trim();
   const media = mediaType(msg);
   if (isGroup) {
     if (!cfg.allowedGroups.has(chatJid)) return null;    // grup tak terdaftar
     const ctx = msg.message?.extendedTextMessage?.contextInfo;
-    const mentioned = (ctx?.mentionedJid || []).includes(cfg.botJid);
-    const quotedBot = ctx?.participant === cfg.botJid;
+    const mentioned = (ctx?.mentionedJid || []).some(j =>
+      j === cfg.botJid || j === cfg.botLid);
+    const quotedBot = ctx?.participant === cfg.botJid ||
+      (cfg.botLid && ctx?.participant === cfg.botLid);
     const prefixed = /^\/muse\b/i.test(text);
     if (!mentioned && !quotedBot && !prefixed) return null;
     text = text.replace(/^\/muse\b/i, '').trim();
