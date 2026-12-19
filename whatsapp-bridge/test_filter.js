@@ -59,4 +59,9 @@ const voiceGrupLain = { key: { remoteJid: '120363000000000000@g.us',
   participant: LAIN, id: 'K' }, message: { audioMessage: { ptt: true } } };
 assert.strictEqual(evaluate(voiceGrupLain, cfg), null,
   'voice orang lain di grup tetap dibuang');
-console.log('16/16 tes saringan lulus');
+const voiceEph = { key: { remoteJid: '120363000000000000@g.us',
+  participant: PAK, id: 'L' }, message: { ephemeralMessage: { message: {
+  audioMessage: { ptt: true } } } } };
+assert.strictEqual(evaluate(voiceEph, cfg).media_type, 'voice',
+  'voice ephemeral di grup lolos');
+console.log('17/17 tes saringan lulus');
