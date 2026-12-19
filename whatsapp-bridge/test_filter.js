@@ -22,4 +22,17 @@ assert.strictEqual(evaluate(grp(LAIN, '/muse halo'), cfg), null,
   'orang lain di grup tetap dibuang walau pakai prefix');
 const foto = { key: { remoteJid: PAK, id: 'C' }, message: { imageMessage: {} } };
 assert.strictEqual(evaluate(foto, cfg).media_type, 'photo', 'foto tanpa caption');
-console.log('7/7 tes saringan lulus');
+const dmLid = { key: { remoteJid: '123456789012345@lid',
+  remoteJidAlt: PAK, id: 'D' }, message: { conversation: 'halo' } };
+assert.ok(evaluate(dmLid, cfg), 'DM Pak Gun via LID lolos');
+const dmLidLain = { key: { remoteJid: '999999999999999@lid',
+  remoteJidAlt: LAIN, id: 'E' }, message: { conversation: 'halo' } };
+assert.strictEqual(evaluate(dmLidLain, cfg), null, 'LID orang lain dibuang');
+const grpLid = { key: { remoteJid: '120363000000000000@g.us',
+  participant: '123456789012345@lid', participantAlt: PAK, id: 'F' },
+  message: { extendedTextMessage: { text: '/muse halo', contextInfo: {} } } };
+assert.ok(evaluate(grpLid, cfg), 'grup Pak Gun via LID lolos');
+cfg.botLid = '555555555555555@lid';
+assert.ok(evaluate(grp(PAK, 'halo', { mentionedJid: [cfg.botLid] }), cfg),
+  'mention bot via LID');
+console.log('11/11 tes saringan lulus');
