@@ -29,6 +29,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS queue(
   chat_jid TEXT, is_group INTEGER, text TEXT, media_type TEXT,
   media_path TEXT, status TEXT DEFAULT 'pending',
   claim_id TEXT, claimed_at INTEGER, created_at INTEGER)`);
+db.exec(`CREATE TABLE IF NOT EXISTS seen_groups(
+  chat_jid TEXT PRIMARY KEY, last_seen INTEGER)`);
 const CLAIM_TTL = 600;
 
 let sock = null;
@@ -66,6 +68,19 @@ async function startWhatsApp() {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
     for (const msg of messages) {
+      // Catat grup yang pernah disinggahi pemilik (untuk pendaftaran),
+      // hanya bila pengirimnya pemilik; isi pesan grup tak terdaftar
+      // tetap tidak disimpan.
+      const chatJid = msg.key?.remoteJid || '';
+      if (chatJid.endsWith('@g.us') && !msg.key?.fromMe) {
+        const sender = msg.key?.participant || '';
+        const senderAlt = msg.key?.participantAlt || '';
+        if (cfg.allowedUsers.has(sender) || cfg.allowedUsers.has(senderAlt)) {
+          db.prepare(`INSERT INTO seen_groups(chat_jid, last_seen) VALUES(?,?)
+            ON CONFLICT(chat_jid) DO UPDATE SET last_seen=excluded.last_seen`)
+            .run(chatJid, Math.floor(Date.now() / 1000));
+        }
+      }
       const hit = evaluate(msg, cfg);
       if (!hit) continue;
       let mediaPath = null;
@@ -146,6 +161,12 @@ const server = http.createServer((req, res) => {
       if (req.url === '/bridge/status') return json(200, queueStatus());
       if (!authed) return json(403, { ok: false });
       if (req.url === '/bridge/claim') return json(200, claimBatch());
+      if (req.url === '/bridge/groups') {
+        const rows = db.prepare(
+          'SELECT chat_jid, last_seen FROM seen_groups ORDER BY last_seen DESC').all();
+        return json(200, { groups: rows.map(r => ({ chat_jid: r.chat_jid,
+          last_seen: r.last_seen, allowed: cfg.allowedGroups.has(r.chat_jid) })) });
+      }
       if (req.url === '/bridge/reply') return json(200, await sendReply(data));
       if (req.url === '/bridge/release') {
         db.prepare(`UPDATE queue SET status='pending', claim_id=NULL
