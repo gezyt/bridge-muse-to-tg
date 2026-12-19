@@ -35,4 +35,14 @@ assert.ok(evaluate(grpLid, cfg), 'grup Pak Gun via LID lolos');
 cfg.botLid = '555555555555555@lid';
 assert.ok(evaluate(grp(PAK, 'halo', { mentionedJid: [cfg.botLid] }), cfg),
   'mention bot via LID');
-console.log('11/11 tes saringan lulus');
+assert.ok(evaluate(grp(PAK, '@GEZY jelaskan foto ini',
+  { mentionedJid: ['227290491420906@lid'] }), cfg),
+  'mention nama kontak via LID tak dikenal');
+const quoteFoto = { key: { remoteJid: '120363000000000000@g.us',
+  participant: PAK, id: 'G' }, message: { extendedTextMessage: {
+  text: '@GEZY jelaskan foto ini', contextInfo: {
+    mentionedJid: ['227290491420906@lid'], participant: LAIN,
+    stanzaId: 'H', quotedMessage: { imageMessage: { caption: 'Sowan' } } } } } };
+assert.strictEqual(evaluate(quoteFoto, cfg).media_type, 'photo',
+  'foto yang direply ikut terbawa');
+console.log('13/13 tes saringan lulus');
