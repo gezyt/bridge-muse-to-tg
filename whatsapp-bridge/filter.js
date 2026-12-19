@@ -55,7 +55,10 @@ function evaluate(msg, cfg) {
       ? 'photo' : null);
   if (isGroup) {
     if (!cfg.allowedGroups.has(chatJid)) return null;    // grup tak terdaftar
-    const ctx = msg.message?.extendedTextMessage?.contextInfo;
+    const ctx = msg.message?.extendedTextMessage?.contextInfo ||
+      msg.message?.imageMessage?.contextInfo ||
+      msg.message?.audioMessage?.contextInfo ||
+      msg.message?.videoMessage?.contextInfo;
     const mentioned = (ctx?.mentionedJid || []).some(j =>
       j === cfg.botJid || j === cfg.botLid) ||
       // Mention tampil sebagai nama kontak (@GEZY); JID-nya bisa LID yang
