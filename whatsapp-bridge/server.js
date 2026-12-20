@@ -109,7 +109,10 @@ async function startWhatsApp() {
                        participant: ctx?.participant },
                 message: ctx?.quotedMessage };
           const buf = await downloadMediaMessage(target, 'buffer', {});
-          const ext = hit.media_type === 'photo' ? 'jpg' : 'ogg';
+          const ext = hit.media_type === 'photo' ? 'jpg'
+            : hit.media_type === 'document'
+              ? (String(hit.text).match(/\.(\w{2,5})\]/)?.[1] || 'bin')
+              : 'ogg';
           mediaPath = path.join(MEDIA_DIR, `${msg.key.id}.${ext}`);
           fs.writeFileSync(mediaPath, buf);
         } catch (e) { console.log('unduh media gagal', e.message); }
@@ -156,7 +159,21 @@ async function sendReply(body) {
   }
   const chat = rows[rows.length - 1].chat_jid;
   const text = String(body.text || '').slice(0, 4000);
-  if (body.photo_b64) {
+  if (body.document_b64) {
+    // Dokumen keluar hanya ke chat pribadi, sama seperti masuknya.
+    if (chat.endsWith('@g.us')) return { ok: false,
+      error: 'dokumen hanya untuk chat pribadi' };
+    const name = String(body.document_name || 'dokumen.docx');
+    const mime = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown',
+      csv: 'text/csv' }[name.split('.').pop().toLowerCase()]
+      || 'application/octet-stream';
+    await sock.sendMessage(chat, {
+      document: Buffer.from(body.document_b64, 'base64'),
+      mimetype: mime, fileName: name, caption: text });
+  } else if (body.photo_b64) {
     await sock.sendMessage(chat, { image: Buffer.from(body.photo_b64, 'base64'),
       caption: text });
   } else if (body.audio_b64) {
@@ -201,7 +218,9 @@ const server = http.createServer((req, res) => {
           .get(seq);
         if (!r?.media_path || !fs.existsSync(r.media_path)) return json(404, { ok: false });
         res.writeHead(200, { 'Content-Type':
-          r.media_type === 'photo' ? 'image/jpeg' : 'audio/ogg' });
+          r.media_type === 'photo' ? 'image/jpeg'
+          : r.media_type === 'document' ? 'application/octet-stream'
+          : 'audio/ogg' });
         return res.end(fs.readFileSync(r.media_path));
       }
       return json(404, { ok: false });
