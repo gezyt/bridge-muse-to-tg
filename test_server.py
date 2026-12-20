@@ -8,7 +8,7 @@ os.environ["BRIDGE_DRY_RUN"] = "1"
 os.environ["ALLOWED_USER_IDS"] = "111"
 os.environ["ALLOWED_CHAT_IDS"] = "-100999"
 os.environ["TELEGRAM_BOT_TOKEN"] = "999:token-uji"
-os.environ["TELEGRAM_BOT_USERNAME"] = "yourbot"
+os.environ["TELEGRAM_BOT_USERNAME"] = "gezytbot"
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
 import server  # noqa: E402
@@ -33,7 +33,7 @@ def upd(update_id, user_id, chat_id, chat_type, text, message_id=1,
             msg["reply_to_message"]["text"] = reply_text
     return {"update_id": update_id, "message": msg}
 
-def mention(text, name="@yourbot"):
+def mention(text, name="@gezytbot"):
     return [{"type": "mention", "offset": text.index(name), "length": len(name)}]
 
 class BridgeTest(unittest.TestCase):
@@ -48,7 +48,7 @@ class BridgeTest(unittest.TestCase):
             server.handle_update(upd(2, 222, 222, "private", "halo")),
             "ignored:not-allowed-user",
         )
-        # Anda di grup TIDAK terdaftar: dibuang, tapi ID grupnya tercatat.
+        # Pak Gun di grup TIDAK terdaftar: dibuang, tapi ID grupnya tercatat.
         self.assertEqual(
             server.handle_update(upd(3, 111, -100555, "supergroup", "halo",
                                      title="Grup Uji")),
@@ -62,7 +62,7 @@ class BridgeTest(unittest.TestCase):
                                  title="Grup Orang"))
         self.assertNotIn(-100777,
                          {g["chat_id"] for g in server.seen_groups()["groups"]})
-        # Anda di grup terdaftar TANPA mention/reply: dibuang.
+        # Pak Gun di grup terdaftar TANPA mention/reply: dibuang.
         self.assertEqual(
             server.handle_update(upd(31, 111, -100999, "supergroup", "halo semua")),
             "ignored:not-addressed-to-bot",
@@ -74,20 +74,20 @@ class BridgeTest(unittest.TestCase):
                                      entities=mention("@oranglain halo", "@oranglain"))),
             "ignored:not-addressed-to-bot",
         )
-        # Anda chat pribadi + grup terdaftar: masuk antrean.
+        # Pak Gun chat pribadi + grup terdaftar: masuk antrean.
         self.assertEqual(
             server.handle_update(upd(4, 111, 111, "private", "halo brain", 10)),
             "queued",
         )
         self.assertEqual(
             server.handle_update(upd(5, 111, -100999, "supergroup",
-                                     "@yourbot tes", 11,
-                                     entities=mention("@yourbot tes"))),
+                                     "@gezytbot tes", 11,
+                                     entities=mention("@gezytbot tes"))),
             "queued",
         )
         # Update duplikat dari Telegram tidak menggandakan antrean.
-        server.handle_update(upd(5, 111, -100999, "supergroup", "@yourbot tes", 11,
-                                 entities=mention("@yourbot tes")))
+        server.handle_update(upd(5, 111, -100999, "supergroup", "@gezytbot tes", 11,
+                                 entities=mention("@gezytbot tes")))
         self.assertEqual(server.queue_status()["pending"], 2)
 
     def test_2_claim_reply_idempoten(self):
@@ -97,9 +97,9 @@ class BridgeTest(unittest.TestCase):
         # Batch kedua tidak bisa diambil selagi batch pertama aktif.
         self.assertTrue(server.claim_batch()["busy"])
 
-        self.assertTrue(server.send_reply(batch["claim_id"], "Halo Anda")["ok"])
+        self.assertTrue(server.send_reply(batch["claim_id"], "Halo Pak Gun")["ok"])
         # Reply ulang dengan claim sama tidak mengirim dua kali.
-        self.assertTrue(server.send_reply(batch["claim_id"], "Halo Anda")["duplicate"])
+        self.assertTrue(server.send_reply(batch["claim_id"], "Halo Pak Gun")["duplicate"])
 
         batch2 = server.claim_batch()
         self.assertEqual(batch2["messages"][0]["chat_type"], "supergroup")
@@ -117,7 +117,7 @@ class GroupAddressingTest(unittest.TestCase):
             server.handle_update(upd(40, 111, -100999, "supergroup",
                                      "lanjutan ya", 20,
                                      reply_from={"id": 999, "is_bot": True,
-                                                 "username": "yourbot"})),
+                                                 "username": "gezytbot"})),
             "queued",
         )
         # Reply ke pesan orang lain: dibuang.
@@ -128,12 +128,12 @@ class GroupAddressingTest(unittest.TestCase):
             "ignored:not-addressed-to-bot",
         )
         # Perintah yang dialamatkan ke bot: masuk antrean, perintah dibuang.
-        cmd = "/tanya@yourbot apa kabar"
+        cmd = "/tanya@gezytbot apa kabar"
         self.assertEqual(
             server.handle_update(upd(42, 111, -100999, "supergroup", cmd, 22,
                                      entities=[{"type": "bot_command",
                                                 "offset": 0,
-                                                "length": len("/tanya@yourbot")}])),
+                                                "length": len("/tanya@gezytbot")}])),
             "queued",
         )
         # Mention sambil reply pesan sendiri (mis. tautan): konteks kutipan
@@ -141,8 +141,8 @@ class GroupAddressingTest(unittest.TestCase):
         self.assertEqual(
             server.handle_update(upd(
                 44, 111, -100999, "supergroup",
-                "@yourbot jelaskan ini apa ya!", 24,
-                entities=mention("@yourbot jelaskan ini apa ya!"),
+                "@gezytbot jelaskan ini apa ya!", 24,
+                entities=mention("@gezytbot jelaskan ini apa ya!"),
                 reply_text="https://example.com/repo")),
             "queued",
         )
@@ -218,6 +218,30 @@ class VoiceReplyTest(unittest.TestCase):
             audio_b64=b64.b64encode(b"OggS-fake").decode(),
             audio_name="semangat.ogg")
         self.assertTrue(result["ok"])
+
+
+class ZZDocumentTest(unittest.TestCase):
+    def _doc(self, uid, chat_id, chat_type, caption=""):
+        return {"update_id": uid, "message": {
+            "message_id": uid, "from": {"id": 111},
+            "chat": {"id": chat_id, "type": chat_type},
+            "caption": caption,
+            "document": {"file_id": "doc-1", "file_name": "soal.docx"}}}
+
+    def test_dokumen_pribadi_lolos_grup_dibuang(self):
+        self.assertEqual(server.handle_update(
+            self._doc(70, 111, "private", "tolong ringkas")), "queued")
+        batch = server.claim_batch()
+        self.assertEqual(batch["messages"][0]["media_type"], "document")
+        import base64 as b64
+        result = server.send_reply(
+            batch["claim_id"], "Ini hasilnya",
+            document_b64=b64.b64encode(b"PK-fake-docx").decode(),
+            document_name="hasil.docx")
+        self.assertTrue(result["ok"])
+        # Di grup dokumen dibuang walau caption mention bot.
+        self.assertNotEqual(server.handle_update(
+            self._doc(71, -100999, "supergroup", "@gezytbot ringkas")), "queued")
 
 
 if __name__ == "__main__":
