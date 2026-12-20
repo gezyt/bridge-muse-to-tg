@@ -160,9 +160,6 @@ async function sendReply(body) {
   const chat = rows[rows.length - 1].chat_jid;
   const text = String(body.text || '').slice(0, 4000);
   if (body.document_b64) {
-    // Dokumen keluar hanya ke chat pribadi, sama seperti masuknya.
-    if (chat.endsWith('@g.us')) return { ok: false,
-      error: 'dokumen hanya untuk chat pribadi' };
     const name = String(body.document_name || 'dokumen.docx');
     const mime = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
