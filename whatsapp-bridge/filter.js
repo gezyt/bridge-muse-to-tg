@@ -25,7 +25,8 @@ function unwrap(msg) {
 function extractText(msg) {
   const m = msg.message || {};
   return m.conversation || m.extendedTextMessage?.text ||
-    m.imageMessage?.caption || m.videoMessage?.caption || '';
+    m.imageMessage?.caption || m.videoMessage?.caption ||
+    m.documentMessage?.caption || '';
 }
 
 function quotedContext(msg) {
@@ -44,6 +45,7 @@ function mediaType(msg) {
   const m = msg.message || {};
   if (m.imageMessage) return 'photo';
   if (m.audioMessage) return 'voice';
+  if (m.documentMessage) return 'document';
   return null;
 }
 
@@ -66,6 +68,8 @@ function evaluate(rawMsg, cfg) {
     (quote0 && msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage
       ? 'photo' : null);
   if (isGroup) {
+    // Dokumen hanya di chat pribadi, keputusan pemilik.
+    if (media === 'document') return null;
     if (!cfg.allowedGroups.has(chatJid)) return null;    // grup tak terdaftar
     const ctx = msg.message?.extendedTextMessage?.contextInfo ||
       msg.message?.imageMessage?.contextInfo ||
@@ -94,7 +98,10 @@ function evaluate(rawMsg, cfg) {
   if (quote && quote.text) {
     text = `[Konteks: pesan yang direply: "${quote.text}"]\n${text}`;
   }
-  return { text: text || (media === 'photo' ? '[foto]' : '[voice note]'),
+  const docName = msg.message?.documentMessage?.fileName;
+  return { text: text || (media === 'photo' ? '[foto]'
+      : media === 'document' ? `[dokumen: ${docName || 'berkas'}]`
+      : '[voice note]'),
            media_type: media, chat_jid: chatJid, is_group: isGroup,
            message_id: msg.key.id };
 }
