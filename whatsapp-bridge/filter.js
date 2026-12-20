@@ -68,13 +68,12 @@ function evaluate(rawMsg, cfg) {
     (quote0 && msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage
       ? 'photo' : null);
   if (isGroup) {
-    // Dokumen hanya di chat pribadi, keputusan pemilik.
-    if (media === 'document') return null;
     if (!cfg.allowedGroups.has(chatJid)) return null;    // grup tak terdaftar
     const ctx = msg.message?.extendedTextMessage?.contextInfo ||
       msg.message?.imageMessage?.contextInfo ||
       msg.message?.audioMessage?.contextInfo ||
-      msg.message?.videoMessage?.contextInfo;
+      msg.message?.videoMessage?.contextInfo ||
+      msg.message?.documentMessage?.contextInfo;
     const mentioned = (ctx?.mentionedJid || []).some(j =>
       j === cfg.botJid || j === cfg.botLid) ||
       // Mention tampil sebagai nama kontak (@GEZY); JID-nya bisa LID yang
