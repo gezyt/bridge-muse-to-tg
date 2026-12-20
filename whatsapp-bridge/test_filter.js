@@ -74,4 +74,12 @@ const docGrup = { key: { remoteJid: '120363000000000000@g.us',
   contextInfo: { mentionedJid: ['227290491420906@lid'] } } } };
 assert.strictEqual(evaluate(docGrup, cfg), null,
   'dokumen di grup dibuang (khusus pribadi)');
-console.log('19/19 tes saringan lulus');
+const cfgLid = { ...cfg, botLid: '227290491420906@lid@lid' };
+const replyBotLid = { key: { remoteJid: '120363000000000000@g.us',
+  participant: PAK, id: 'O' }, message: { extendedTextMessage: {
+  text: 'alhamdulillah aku baik', contextInfo: {
+    participant: '227290491420906@lid', stanzaId: 'P',
+    quotedMessage: { conversation: 'Halo Pak Gun' } } } } };
+assert.ok(evaluate(replyBotLid, cfgLid),
+  'reply ke bot via LID lolos walau botLid dobel @lid');
+console.log('20/20 tes saringan lulus');
