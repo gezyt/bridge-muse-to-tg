@@ -295,12 +295,12 @@ def handle_update(update: dict) -> str:
         media_type = "voice"
         media_file_id = msg["voice"]["file_id"]
     elif msg.get("document"):
-        # Dokumen (Word/PDF/dll) hanya di chat pribadi, keputusan pemilik.
-        if chat_type == "private":
-            media_type = "document"
-            media_file_id = msg["document"]["file_id"]
-            if not text:
-                text = "[dokumen: %s]" % msg["document"].get("file_name", "berkas")
+        # Dokumen (Word/PDF/dll) di chat pribadi dan grup terdaftar
+        # (di grup tetap harus mention/reply bot, dicek di bawah).
+        media_type = "document"
+        media_file_id = msg["document"]["file_id"]
+        if not text:
+            text = "[dokumen: %s]" % msg["document"].get("file_name", "berkas")
 
     if chat_type != "private":
         # Catat grupnya dulu (hanya untuk Pak Gun) supaya ID grup bisa
@@ -423,9 +423,6 @@ def send_reply(claim_id: str, text: str, photo_b64: str | None = None,
         conn.close()
 
     if document_b64:
-        # Dokumen keluar hanya ke chat pribadi, sama seperti masuknya.
-        if rows[0]["chat_type"] != "private":
-            return {"ok": False, "error": "dokumen hanya untuk chat pribadi"}
         doc = base64.b64decode(document_b64)
         if len(doc) > 20 * 1024 * 1024:
             return {"ok": False, "error": "dokumen lebih dari 20 MB"}
