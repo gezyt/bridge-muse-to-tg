@@ -82,7 +82,7 @@ function evaluate(rawMsg, cfg) {
       // apa pun dari pemilik di grup terdaftar dianggap memanggil bot.
       (ctx?.mentionedJid || []).length > 0;
     const quotedBot = ctx?.participant === cfg.botJid ||
-      (cfg.botLid && ctx?.participant === cfg.botLid);
+      (cfg.botLid && jidNumber(ctx?.participant) === jidNumber(cfg.botLid));
     const prefixed = /^\/muse\b/i.test(text);
     // Voice note tidak punya caption untuk mention; keputusan pemilik:
     // voice beliau di grup terdaftar selalu dilayani.
