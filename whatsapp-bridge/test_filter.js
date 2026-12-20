@@ -72,8 +72,13 @@ const docGrup = { key: { remoteJid: '120363000000000000@g.us',
   participant: PAK, id: 'N' }, message: { documentMessage: {
   fileName: 'soal.docx', caption: '@GEZY ringkas',
   contextInfo: { mentionedJid: ['227290491420906@lid'] } } } };
-assert.strictEqual(evaluate(docGrup, cfg), null,
-  'dokumen di grup dibuang (khusus pribadi)');
+assert.strictEqual(evaluate(docGrup, cfg).media_type, 'document',
+  'dokumen grup caption mention lolos');
+const docGrupPolos = { key: { remoteJid: '120363000000000000@g.us',
+  participant: PAK, id: 'Q' }, message: { documentMessage: {
+  fileName: 'soal.docx', caption: 'ringkas' } } };
+assert.strictEqual(evaluate(docGrupPolos, cfg), null,
+  'dokumen grup tanpa pemicu dibuang');
 const cfgLid = { ...cfg, botLid: '227290491420906@lid@lid' };
 const replyBotLid = { key: { remoteJid: '120363000000000000@g.us',
   participant: PAK, id: 'O' }, message: { extendedTextMessage: {
@@ -82,4 +87,4 @@ const replyBotLid = { key: { remoteJid: '120363000000000000@g.us',
     quotedMessage: { conversation: 'Halo Pak Gun' } } } } };
 assert.ok(evaluate(replyBotLid, cfgLid),
   'reply ke bot via LID lolos walau botLid dobel @lid');
-console.log('20/20 tes saringan lulus');
+console.log('21/21 tes saringan lulus');
