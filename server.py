@@ -3,7 +3,7 @@
 
 Server ini TIDAK punya otak AI. Tugasnya hanya:
   1. Menerima webhook Telegram, memverifikasi secret-nya.
-  2. Menyaring pengirim: hanya ID numerik Anda yang masuk antrean.
+  2. Menyaring pengirim: hanya ID numerik Pak Gun yang masuk antrean.
      Pengirim lain dibuang total (tidak disimpan, tidak dibalas).
   3. Menyediakan antrean untuk diambil Muse-Brain (claim), lalu
      mengirim balasan Muse-Brain kembali ke Telegram (reply).
@@ -36,7 +36,7 @@ def _ids(name: str) -> set[int]:
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
 BRIDGE_API_KEY = os.environ.get("BRIDGE_API_KEY", "")
-ALLOWED_USER_IDS = _ids("ALLOWED_USER_IDS")   # ID numerik Telegram Anda
+ALLOWED_USER_IDS = _ids("ALLOWED_USER_IDS")   # ID numerik Telegram Pak Gun
 ALLOWED_CHAT_IDS = _ids("ALLOWED_CHAT_IDS")   # ID grup yang diizinkan
 # Username bot tanpa "@" untuk memeriksa mention di grup. Boleh dikosongkan:
 # server mengambilnya sendiri dari Telegram (getMe) memakai token bot.
@@ -117,7 +117,7 @@ def telegram_send_file(chat_id: int, data: bytes, filename: str, kind: str,
     """Kirim berkas ke Telegram (sendPhoto/sendVoice/sendAudio, multipart).
     Caption maks 1024. Voice harus OGG/OPUS agar tampil sebagai voice note."""
     method = {"photo": "sendPhoto", "voice": "sendVoice",
-              "audio": "sendAudio"}[kind]
+              "audio": "sendAudio", "document": "sendDocument"}[kind]
     if DRY_RUN:
         print(f"[dry-run] {method} chat={chat_id} file={filename} "
               f"bytes={len(data)} caption={caption[:80]!r}")
@@ -136,7 +136,12 @@ def telegram_send_file(chat_id: int, data: bytes, filename: str, kind: str,
     ctype = {"jpg": "image/jpeg", "jpeg": "image/jpeg",
              "png": "image/png", "webp": "image/webp",
              "ogg": "audio/ogg", "mp3": "audio/mpeg",
-             "m4a": "audio/mp4"}.get(ext, "application/octet-stream")
+             "m4a": "audio/mp4", "pdf": "application/pdf",
+             "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+             "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+             "txt": "text/plain", "md": "text/markdown",
+             "csv": "text/csv"}.get(ext, "application/octet-stream")
     parts.append(f"--{boundary}\r\nContent-Disposition: form-data; "
                  f'name="{kind}"; filename="{filename}"\r\n'
                  f"Content-Type: {ctype}\r\n\r\n".encode())
@@ -228,7 +233,7 @@ def with_reply_context(msg: dict, text: str) -> str:
             f"{text}")
 
 def record_seen_group(chat: dict) -> None:
-    """Catat grup tempat Anda terlihat, supaya ID-nya bisa diambil lewat
+    """Catat grup tempat Pak Gun terlihat, supaya ID-nya bisa diambil lewat
     GET /bridge/groups untuk didaftarkan ke ALLOWED_CHAT_IDS. Hanya dipanggil
     untuk pengirim yang lolos allowlist; orang lain tidak dicatat apa pun."""
     conn = db()
@@ -277,7 +282,7 @@ def handle_update(update: dict) -> str:
         telegram_send(chat_id, f"ID numerik Telegram Anda: {user_id}")
         return "setup:id-sent"
 
-    # Gerbang utama: bukan Anda -> buang total, jangan simpan, jangan balas.
+    # Gerbang utama: bukan Pak Gun -> buang total, jangan simpan, jangan balas.
     if user_id not in ALLOWED_USER_IDS:
         return "ignored:not-allowed-user"
 
@@ -289,12 +294,19 @@ def handle_update(update: dict) -> str:
     elif msg.get("voice"):
         media_type = "voice"
         media_file_id = msg["voice"]["file_id"]
+    elif msg.get("document"):
+        # Dokumen (Word/PDF/dll) hanya di chat pribadi, keputusan pemilik.
+        if chat_type == "private":
+            media_type = "document"
+            media_file_id = msg["document"]["file_id"]
+            if not text:
+                text = "[dokumen: %s]" % msg["document"].get("file_name", "berkas")
 
     if chat_type != "private":
-        # Catat grupnya dulu (hanya untuk Anda) supaya ID grup bisa
+        # Catat grupnya dulu (hanya untuk Pak Gun) supaya ID grup bisa
         # diambil dan didaftarkan, walau grup ini belum diizinkan.
         record_seen_group(chat)
-        # Di grup hanya grup terdaftar; chat pribadi Anda selalu boleh.
+        # Di grup hanya grup terdaftar; chat pribadi Pak Gun selalu boleh.
         if chat_id not in ALLOWED_CHAT_IDS:
             return "ignored:chat-not-allowed"
         # Di grup terdaftar pun hanya mention/reply/perintah ke bot yang
@@ -306,7 +318,8 @@ def handle_update(update: dict) -> str:
     if not text and not media_type:
         return "ignored:no-text"  # dokumen/stiker/dll belum didukung
     if not text:
-        text = "[foto]" if media_type == "photo" else "[voice note]"
+        text = {"photo": "[foto]", "voice": "[voice note]",
+                "document": "[dokumen]"}.get(media_type, "[media]")
     text = with_reply_context(msg, text)
 
     conn = db()
@@ -392,7 +405,9 @@ def claim_batch() -> dict:
 def send_reply(claim_id: str, text: str, photo_b64: str | None = None,
                photo_name: str = "foto.jpg",
                audio_b64: str | None = None,
-               audio_name: str = "voice.ogg") -> dict:
+               audio_name: str = "voice.ogg",
+               document_b64: str | None = None,
+               document_name: str = "dokumen.docx") -> dict:
     conn = db()
     try:
         rows = conn.execute(
@@ -407,7 +422,16 @@ def send_reply(claim_id: str, text: str, photo_b64: str | None = None,
     finally:
         conn.close()
 
-    if audio_b64:
+    if document_b64:
+        # Dokumen keluar hanya ke chat pribadi, sama seperti masuknya.
+        if rows[0]["chat_type"] != "private":
+            return {"ok": False, "error": "dokumen hanya untuk chat pribadi"}
+        doc = base64.b64decode(document_b64)
+        if len(doc) > 20 * 1024 * 1024:
+            return {"ok": False, "error": "dokumen lebih dari 20 MB"}
+        telegram_send_file(chat_id, doc, document_name, "document",
+                           caption=text, reply_to=reply_to)
+    elif audio_b64:
         audio = base64.b64decode(audio_b64)
         if len(audio) > 20 * 1024 * 1024:
             return {"ok": False, "error": "audio lebih dari 20 MB"}
@@ -664,7 +688,7 @@ diabaikan dan tidak disimpan. Tidak ada halaman lain di sini.</p></main>
             self.end_headers()
             self.wfile.write(data)
         elif self.path == "/bridge/groups":
-            # Daftar grup yang pernah terlihat dari Anda; butuh kunci API
+            # Daftar grup yang pernah terlihat dari Pak Gun; butuh kunci API
             # karena memuat ID + nama grup.
             if not self._api_key_ok():
                 self._json(403, {"ok": False})
@@ -694,7 +718,9 @@ diabaikan dan tidak disimpan. Tidak ada halaman lain di sini.</p></main>
                     self._json(200, send_reply(
                         body["claim_id"], body.get("text", ""),
                         body.get("photo_b64"), body.get("photo_name", "foto.jpg"),
-                        body.get("audio_b64"), body.get("audio_name", "voice.ogg")))
+                        body.get("audio_b64"), body.get("audio_name", "voice.ogg"),
+                        body.get("document_b64"),
+                        body.get("document_name", "dokumen.docx")))
                 else:
                     self._json(200, release_claim(body["claim_id"]))
             else:
@@ -715,7 +741,7 @@ if __name__ == "__main__":
     if missing and not DRY_RUN:
         raise SystemExit(f"Environment belum diisi: {', '.join(missing)}")
     if not ALLOWED_USER_IDS and not SETUP_MODE:
-        raise SystemExit("ALLOWED_USER_IDS kosong; isi ID Anda atau nyalakan SETUP_MODE=1 sementara")
+        raise SystemExit("ALLOWED_USER_IDS kosong; isi ID Pak Gun atau nyalakan SETUP_MODE=1 sementara")
     db().close()
     print(f"Jembatan Telegram jalan di port {PORT} (dry_run={DRY_RUN}, setup={SETUP_MODE})")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
