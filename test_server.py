@@ -226,6 +226,7 @@ class ZZDocumentTest(unittest.TestCase):
             "message_id": uid, "from": {"id": 111},
             "chat": {"id": chat_id, "type": chat_type},
             "caption": caption,
+            "caption_entities": mention(caption) if "@gezytbot" in caption else [],
             "document": {"file_id": "doc-1", "file_name": "soal.docx"}}}
 
     def test_dokumen_pribadi_dan_grup_mention(self):
