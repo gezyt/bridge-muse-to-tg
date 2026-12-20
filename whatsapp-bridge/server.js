@@ -53,11 +53,11 @@ async function startWhatsApp() {
     }
     if (u.connection === 'open') {
       cfg.botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-      cfg.botLid = sock.user.lid ? sock.user.lid.split(':')[0] + '@lid' : '';
+      cfg.botLid = sock.user.lid ? sock.user.lid.split('@')[0].split(':')[0] + '@lid' : '';
       try {
         const lid = await sock.signalRepository?.lidMapping
           ?.getLIDForPN(cfg.botJid);
-        if (lid) cfg.botLid = lid.split(':')[0] + '@lid';
+        if (lid) cfg.botLid = lid.split('@')[0].split(':')[0] + '@lid';
       } catch {}
       console.log('Bot LID:', cfg.botLid || '(belum dikenal)');
       cfg.botNumber = jidNumber(cfg.botJid);
