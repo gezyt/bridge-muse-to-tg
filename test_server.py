@@ -228,7 +228,7 @@ class ZZDocumentTest(unittest.TestCase):
             "caption": caption,
             "document": {"file_id": "doc-1", "file_name": "soal.docx"}}}
 
-    def test_dokumen_pribadi_lolos_grup_dibuang(self):
+    def test_dokumen_pribadi_dan_grup_mention(self):
         self.assertEqual(server.handle_update(
             self._doc(70, 111, "private", "tolong ringkas")), "queued")
         batch = server.claim_batch()
@@ -239,9 +239,12 @@ class ZZDocumentTest(unittest.TestCase):
             document_b64=b64.b64encode(b"PK-fake-docx").decode(),
             document_name="hasil.docx")
         self.assertTrue(result["ok"])
-        # Di grup dokumen dibuang walau caption mention bot.
-        self.assertNotEqual(server.handle_update(
+        # Di grup terdaftar dokumen lolos bila caption mention bot,
+        # dan dibuang tanpa mention.
+        self.assertEqual(server.handle_update(
             self._doc(71, -100999, "supergroup", "@gezytbot ringkas")), "queued")
+        self.assertNotEqual(server.handle_update(
+            self._doc(72, -100999, "supergroup", "ringkas")), "queued")
 
 
 if __name__ == "__main__":
