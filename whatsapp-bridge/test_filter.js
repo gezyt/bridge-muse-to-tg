@@ -64,4 +64,14 @@ const voiceEph = { key: { remoteJid: '120363000000000000@g.us',
   audioMessage: { ptt: true } } } } };
 assert.strictEqual(evaluate(voiceEph, cfg).media_type, 'voice',
   'voice ephemeral di grup lolos');
-console.log('17/17 tes saringan lulus');
+const docDm = { key: { remoteJid: PAK, id: 'M' }, message: {
+  documentMessage: { fileName: 'soal.docx', caption: 'tolong ringkas' } } };
+assert.strictEqual(evaluate(docDm, cfg).media_type, 'document',
+  'dokumen DM lolos');
+const docGrup = { key: { remoteJid: '120363000000000000@g.us',
+  participant: PAK, id: 'N' }, message: { documentMessage: {
+  fileName: 'soal.docx', caption: '@GEZY ringkas',
+  contextInfo: { mentionedJid: ['227290491420906@lid'] } } } };
+assert.strictEqual(evaluate(docGrup, cfg), null,
+  'dokumen di grup dibuang (khusus pribadi)');
+console.log('19/19 tes saringan lulus');
